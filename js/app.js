@@ -545,53 +545,29 @@
   })();
 
   // ======================================================================
-  //  장면 재생기
+  //  장면 플레이어 — 앞·뒤 버튼으로 장면을 넘기고, 설명은 한 번에 다 보여 준다
   // ======================================================================
-  function splitSentences(text) {
-    text = String(text || '');
-    var parts = text.match(/[^.!?。]+[.!?。]?["'”’」』]?\s*/g);
-    var arr = (parts && parts.join('').trim() === text.trim()) ? parts : [text];
-    var total = text.length || 1, pos = 0, out = [];
-    arr.forEach(function (p) {
-      var s = p.trim();
-      if (s) out.push({ text: s, start: pos / total });
-      pos += p.length;
-    });
-    if (!out.length) out.push({ text: text, start: 0 });
-    return out;
-  }
-
   function mountPlayer(root, scenes, opts) {
     opts = opts || {};
     var total = scenes.length;
     root.innerHTML =
       '<div class="stage-wrap">' +
       '<svg class="stage-art" viewBox="0 0 400 225" preserveAspectRatio="xMidYMid slice" aria-hidden="true"></svg>' +
-      '<div class="stage-top"><span class="chip chip-era"></span><span class="chip chip-year"></span><span class="chip stage-count"></span></div>' +
-      '<div class="stage-end" hidden><button type="button" class="btn-replay">↻ 처음부터 다시 보기</button></div>' +
+      '<div class="stage-top"><span class="chip chip-era"></span><span class="chip chip-year"></span></div>' +
       '</div>' +
       '<div class="caption"><div class="cap-title"></div><p class="cap-text"></p></div>' +
-      '<div class="segs"></div>' +
       '<div class="controls">' +
-      '<button type="button" class="ctrl c-prev" aria-label="이전 장면">⏮</button>' +
-      '<button type="button" class="ctrl c-play" aria-label="재생 또는 일시정지">⏸</button>' +
-      '<button type="button" class="ctrl c-next" aria-label="다음 장면">⏭</button>' +
-      '<button type="button" class="ctrl c-speed" aria-label="재생 속도">1×</button>' +
-      '<span class="ctrl-state"></span>' +
+      '<button type="button" class="ctrl c-prev">◀ 이전 장면</button>' +
+      '<span class="ctrl-count" aria-live="polite"></span>' +
+      '<button type="button" class="ctrl c-next">다음 장면 ▶</button>' +
       '</div>' +
       '<div class="era-strip"></div>';
 
     var q = function (s) { return root.querySelector(s); };
-    var stageArt = q('.stage-art'), eraChip = q('.chip-era'), yearChip = q('.chip-year'), countChip = q('.stage-count');
-    var stageEnd = q('.stage-end'), capTitle = q('.cap-title'), capText = q('.cap-text');
-    var segsEl = q('.segs'), stripEl = q('.era-strip'), playBtn = q('.c-play'), speedBtn = q('.c-speed'), stateEl = q('.ctrl-state');
+    var stageArt = q('.stage-art'), eraChip = q('.chip-era'), yearChip = q('.chip-year');
+    var capTitle = q('.cap-title'), capText = q('.cap-text');
+    var stripEl = q('.era-strip'), prevBtn = q('.c-prev'), nextBtn = q('.c-next'), countEl = q('.ctrl-count');
 
-    var SENT = scenes.map(function (sc) { return splitSentences(sc.s); });
-
-    segsEl.innerHTML = scenes.map(function (sc, i) {
-      return '<button type="button" class="seg era-' + sc.e + '" data-i="' + i + '" aria-label="' + (i + 1) + '번째 장면"><i><b></b></i></button>';
-    }).join('');
-    var segFills = Array.prototype.map.call(segsEl.querySelectorAll('.seg b'), function (b) { return b; });
     stripEl.innerHTML = scenes.map(function (sc, i) {
       return '<button type="button" class="era-chip era-' + sc.e + '" data-i="' + i + '">' +
         '<span class="ec-era">' + (ERA_LABEL[sc.e] || '') + '</span>' +
@@ -600,115 +576,40 @@
     }).join('');
     var stripChips = Array.prototype.slice.call(stripEl.querySelectorAll('.era-chip'));
 
-    var idx = 0, playing = false, speed = 1, elapsed = 0, dur = 10000, raf = 0, last = 0, ended = false;
-    var SPEEDS = [1, 1.5, 2, 0.5];
-
-    function paint() {
-      var p = Math.min(1, elapsed / dur);
-      if (segFills[idx]) segFills[idx].style.width = (p * 100).toFixed(1) + '%';
-      var spans = capText.children;
-      var ss = SENT[idx];
-      for (var k = 0; k < ss.length; k++) {
-        if (spans[k]) spans[k].classList.toggle('on', p >= ss[k].start - 0.001);
-      }
-    }
+    var idx = 0;
 
     function show(i) {
       idx = Math.max(0, Math.min(total - 1, i));
       var sc = scenes[idx];
-      elapsed = 0; ended = false;
-      dur = Math.min(26000, Math.max(8500, 2600 + String(sc.s || '').length * 115));
-      stageEnd.hidden = true;
       stageArt.innerHTML = window.ATLAS_ART.render(sc.a || 'dawn', sc.p, { flag: opts.flag || null });
       eraChip.className = 'chip chip-era era-' + sc.e;
       eraChip.textContent = ERA_LABEL[sc.e] || '';
       yearChip.textContent = sc.y;
-      countChip.textContent = (idx + 1) + ' / ' + total;
+      countEl.textContent = (idx + 1) + ' / ' + total;
       capTitle.textContent = sc.t;
-      capText.innerHTML = SENT[idx].map(function (s, si) {
-        return '<span class="sent' + (si === 0 ? ' on' : '') + '">' + esc(s.text) + ' </span>';
-      }).join('');
-      segFills.forEach(function (b, j) { b.style.width = j < idx ? '100%' : '0%'; });
+      capText.textContent = sc.s || '';
+      prevBtn.disabled = idx <= 0;
+      nextBtn.disabled = idx >= total - 1;
       stripChips.forEach(function (c, j) { c.classList.toggle('on', j === idx); });
       var chip = stripChips[idx];
       if (chip && chip.scrollIntoView) {
         try { chip.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' }); } catch (_) { }
       }
       if (opts.onChange) opts.onChange(idx);
-      paint();
     }
 
-    function syncPlayUI() {
-      playBtn.textContent = playing ? '⏸' : '▶';
-      stateEl.textContent = playing ? '자동 재생 중' : (ended ? '재생 끝' : '일시정지');
-    }
+    function jump(i) { show(i); }
 
-    function tick(ts) {
-      raf = 0;
-      if (!playing) return;
-      if (!last) last = ts;
-      var dt = ts - last; last = ts;
-      if (dt > 120) dt = 120;
-      elapsed += dt * speed;
-      if (elapsed >= dur) {
-        if (idx < total - 1) { show(idx + 1); last = 0; }
-        else {
-          elapsed = dur; playing = false; ended = true;
-          stageEnd.hidden = false; syncPlayUI(); paint();
-          return;
-        }
-      } else paint();
-      raf = requestAnimationFrame(tick);
-    }
-
-    function play() {
-      if (playing) return;
-      if (ended) { show(0); }
-      playing = true; last = 0; syncPlayUI();
-      if (!raf) raf = requestAnimationFrame(tick);
-    }
-    function pause() {
-      if (!playing) return;
-      playing = false; syncPlayUI();
-    }
-    function stop() {
-      playing = false;
-      if (raf) cancelAnimationFrame(raf);
-      raf = 0;
-    }
-    function jump(i) {
-      show(i);
-      if (playing) { last = 0; if (!raf) raf = requestAnimationFrame(tick); }
-    }
-
-    playBtn.addEventListener('click', function () { if (playing) pause(); else play(); });
-    q('.c-prev').addEventListener('click', function () {
-      if (idx > 0) jump(idx - 1); else { show(0); last = 0; }
-    });
-    q('.c-next').addEventListener('click', function () {
-      if (idx < total - 1) jump(idx + 1);
-      else { elapsed = dur; playing = false; ended = true; stageEnd.hidden = false; syncPlayUI(); paint(); }
-    });
-    speedBtn.addEventListener('click', function () {
-      var p = SPEEDS.indexOf(speed);
-      speed = SPEEDS[(p + 1) % SPEEDS.length];
-      speedBtn.textContent = speed + '×';
-    });
-    q('.btn-replay').addEventListener('click', function () { show(0); play(); });
-    segsEl.addEventListener('click', function (e) {
-      var b = e.target.closest('.seg');
-      if (b) jump(+b.getAttribute('data-i'));
-    });
+    prevBtn.addEventListener('click', function () { if (idx > 0) show(idx - 1); });
+    nextBtn.addEventListener('click', function () { if (idx < total - 1) show(idx + 1); });
     stripEl.addEventListener('click', function (e) {
       var b = e.target.closest('.era-chip');
       if (b) jump(+b.getAttribute('data-i'));
     });
 
     show(opts.startScene || 0);
-    syncPlayUI();
-    play();
 
-    return { jump: jump, stop: stop, play: play, pause: pause };
+    return { jump: jump, stop: function () { } };
   }
 
   // ======================================================================
