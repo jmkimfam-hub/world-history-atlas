@@ -404,19 +404,19 @@ img { -webkit-user-drag: none; }
 .era-chip .ec-title { font: 600 11.5px var(--f-body); color: #5a7d9c; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 124px; }
 .era-chip.on { border-color: var(--ec, var(--blue)); background: #f0f9ff; }
 
-.story h3 { font-family: var(--f-title); font-weight: 400; font-size: 19px; color: var(--ink); margin: 2px 0 8px; }
+.story h3 { font-family: var(--f-title); font-weight: 400; font-size: 19px; color: var(--ink); margin: 2px 0 10px; }
 .story-list { list-style: none; margin: 0; padding: 0; }
-.story-li { margin-bottom: 8px; }
+.story-li { margin-bottom: 10px; }
 .story-item {
-  width: 100%; text-align: left; display: flex; gap: 10px; padding: 10px 12px; border-radius: 16px;
+  width: 100%; text-align: left; display: flex; align-items: flex-start; gap: 12px; padding: 14px 16px 15px; border-radius: 16px;
   border: 2px solid #e3f1fb; background: #fff; cursor: pointer; color: inherit; font: inherit;
 }
 .story-item.on { border-color: #8fcdf3; background: #f1f9ff; }
-.si-era { flex: 0 0 auto; width: 42px; font: 700 11px var(--f-body); color: var(--ec, var(--blue)); padding-top: 2px; }
-.si-body { min-width: 0; }
-.si-body small { display: block; font-family: var(--f-title); font-weight: 400; font-size: 13px; color: var(--ec, var(--blue)); margin-bottom: 1px; }
-.si-body b { display: block; font: 800 14px/1.3 var(--f-body); color: var(--ink); }
-.si-body p { margin: 3px 0 0; font-size: 12.5px; line-height: 1.6; color: #547692; word-break: keep-all; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.si-era { flex: 0 0 auto; width: 42px; font: 700 11px var(--f-body); color: var(--ec, var(--blue)); padding-top: 3px; }
+.si-body { flex: 1 1 auto; min-width: 0; }
+.si-body small { display: block; font-family: var(--f-title); font-weight: 400; font-size: 13px; color: var(--ec, var(--blue)); margin-bottom: 2px; }
+.si-body b { display: block; font: 800 14.5px/1.35 var(--f-body); color: var(--ink); word-break: keep-all; }
+.si-body p { margin: 6px 0 0; font-size: 13px; line-height: 1.65; color: #547692; word-break: keep-all; white-space: normal; overflow: visible; }
 
 /* ==========================================================================
    장면 애니메이션 (a-*)
