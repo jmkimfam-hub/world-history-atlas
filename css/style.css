@@ -166,6 +166,7 @@ img { -webkit-user-drag: none; }
 /* ---------------- 지도 화면 ---------------- */
 .map-wrap {
   position: relative; flex: 1; min-height: 0; overflow: hidden;
+  touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
   background:
     radial-gradient(circle at 15% 18%, #e2f8ff 0%, rgba(226, 248, 255, 0) 42%),
     radial-gradient(circle at 85% 80%, #d4f4ff 0%, rgba(212, 244, 255, 0) 40%),
@@ -195,6 +196,7 @@ img { -webkit-user-drag: none; }
 .cont-antarctica { fill: #eef7fc; pointer-events: none; }
 
 .pin { cursor: pointer; }
+.pin-hit { fill: rgba(0, 0, 0, 0); pointer-events: all; }
 .pin-dot { stroke: #fff; stroke-width: 1.7; }
 .pin-halo { fill: none; stroke-width: 1.6; opacity: .8; transform-box: fill-box; transform-origin: center; animation: pinPulse 2.2s ease-out infinite; }
 .pin.sel .pin-dot { stroke: #17385c; stroke-width: 2; }

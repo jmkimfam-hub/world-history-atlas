@@ -229,6 +229,9 @@
         var g = document.createElementNS(NS_, 'g');
         g.setAttribute('class', 'pin');
         g.setAttribute('data-cid', c.id);
+        var hit = document.createElementNS(NS_, 'circle');
+        hit.setAttribute('class', 'pin-hit');
+        hit.setAttribute('r', '16');
         var halo = document.createElementNS(NS_, 'circle');
         halo.setAttribute('class', 'pin-halo');
         halo.setAttribute('r', '5');
@@ -237,7 +240,7 @@
         dot.setAttribute('class', 'pin-dot');
         dot.setAttribute('r', '4.3');
         dot.setAttribute('fill', CONT_COLOR[c.cont] || '#9fb7c9');
-        g.appendChild(halo); g.appendChild(dot);
+        g.appendChild(hit); g.appendChild(halo); g.appendChild(dot);
         g.style.display = 'none';
         pinLayer.appendChild(g);
         pinList.push({ id: c.id, x: c._ax, y: c._ay, node: g, pop: c.pop || 0 });
@@ -450,7 +453,7 @@
         applyView();
       } else if (pointers.size === 1 && drag) {
         var dx = e.clientX - drag.px, dy = e.clientY - drag.py;
-        if (!drag.moved && Math.hypot(dx, dy) > 6) { drag.moved = true; hideHint(); }
+        if (!drag.moved && Math.hypot(dx, dy) > 16) { drag.moved = true; hideHint(); }
         if (drag.moved) {
           state.cx = drag.cx - dx / state.k;
           state.cy = drag.cy - dy / state.k;
@@ -470,10 +473,20 @@
       }
       if (pointers.size === 0) {
         svg.classList.remove('dragging');
-        if (drag && !drag.moved && drag.target && (performance.now() - drag.t0) < 800) {
+        if (drag && !drag.moved && typeof e.clientX === 'number') {
+          var ux = e.clientX - drag.px, uy = e.clientY - drag.py;
+          if (Math.hypot(ux, uy) > 16) drag.moved = true;
+        }
+        if (drag && !drag.moved && drag.target && (performance.now() - drag.t0) < 900) {
           var cid = drag.target.getAttribute('data-cid');
           var c = byId.get(cid);
-          if (c) { hideHint(); openDetail('c', c); }
+          if (c) {
+            hideHint();
+            // 터치 뒤 브라우저가 보내는 합성 click(고스트 클릭)을 막아 상세 창이 바로 닫히지 않게 한다
+            try { e.preventDefault(); } catch (_) { }
+            suppressClickUntil = performance.now() + 450;
+            openDetail('c', c);
+          }
         }
         drag = null; pinch = null;
       }
@@ -705,7 +718,17 @@
   var backdrop = document.getElementById('detailBackdrop');
   var playerCtl = null;
   var detailOpen = false;
-  var pushedDetail = false;
+  var detailOpenedAt = 0;
+  var backdropDownOnSelf = false;
+  var suppressClickUntil = 0;
+  // 지도 탭으로 상세를 연 직후 브라우저가 보내는 합성 click을 문서 단계에서 흡수해,
+  // 방금 올라온 상세 화면 안의 버튼이 엉뚱하게 눌리거나 창이 닫히지 않게 한다.
+  document.addEventListener('click', function (e) {
+    if (performance.now() < suppressClickUntil) {
+      e.stopPropagation();
+      e.preventDefault();
+    }
+  }, true);
 
   function openDetail(kind, item, opts) {
     opts = opts || {};
@@ -772,9 +795,11 @@
     storyItems.forEach(function (el) {
       el.addEventListener('click', function () { playerCtl.jump(+el.getAttribute('data-i')); });
     });
-    detailEl.querySelector('.d-close').addEventListener('click', function () { closeDetail(false); });
+    detailEl.querySelector('.d-close').addEventListener('click', function () { closeDetail(); });
     detailEl.querySelector('.d-scroll').scrollTop = 0;
 
+    detailOpenedAt = performance.now();
+    backdropDownOnSelf = false;
     backdrop.hidden = false; detailEl.hidden = false;
     detailOpen = true;
     if (isCountry) map.select(item.id); else map.select(null);
@@ -782,12 +807,9 @@
       backdrop.classList.add('open');
       detailEl.classList.add('open');
     });
-    if (!pushedDetail) {
-      try { history.pushState({ atlasDetail: 1 }, ''); pushedDetail = true; } catch (_) { }
-    }
   }
 
-  function closeDetail(fromPop) {
+  function closeDetail() {
     if (!detailOpen) return;
     detailOpen = false;
     detailEl.classList.remove('open');
@@ -800,21 +822,29 @@
         playerCtl = null;
       }
     }, 330);
-    if (pushedDetail && !fromPop) {
-      pushedDetail = false;
-      try { history.back(); } catch (_) { }
-    }
-    if (fromPop) pushedDetail = false;
   }
-  backdrop.addEventListener('click', function () { closeDetail(false); });
+  // 배경(backdrop) 자체를 누를 때만 닫는다. 터치 직후 뒤따르는 합성 click(고스트 클릭)이
+  // 방금 연 창을 바로 닫아 버리지 않도록, pointerdown·click 둘 다 backdrop에서 시작했고
+  // 창을 연 지 450ms가 지난 뒤에만 닫는다.
+  backdrop.addEventListener('pointerdown', function (e) {
+    backdropDownOnSelf = (e.target === backdrop);
+  });
+  backdrop.addEventListener('pointerup', function (e) {
+    if (e.target !== backdrop) backdropDownOnSelf = false;
+  });
+  backdrop.addEventListener('pointercancel', function () { backdropDownOnSelf = false; });
+  backdrop.addEventListener('click', function (e) {
+    if (e.target !== backdrop) return;
+    if (!backdropDownOnSelf) return;
+    backdropDownOnSelf = false;
+    if (performance.now() - detailOpenedAt < 450) return;
+    closeDetail();
+  });
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape') {
-      if (detailOpen) closeDetail(false);
+      if (detailOpen) closeDetail();
       else hideSearch();
     }
-  });
-  window.addEventListener('popstate', function () {
-    if (detailOpen) closeDetail(true);
   });
 
   // ======================================================================
