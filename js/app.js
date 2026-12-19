@@ -1060,4 +1060,21 @@
 
   // 첫 인사(살짝)
   setTimeout(function () { map.applyView(); }, 60);
+
+  // 해시 딥링크: #c=kr 또는 #i=i32, 두 번째 장면은 ,s=1
+  try {
+    var dm = (location.hash || '').match(/^#(c|i)=([a-z0-9_]+)(?:,s=(\d+))?/i);
+    if (dm) {
+      setTimeout(function () {
+        var kind = dm[1].toLowerCase(), id = dm[2].toLowerCase(), sc = dm[3] ? +dm[3] : 0;
+        if (kind === 'c') {
+          var c = byId.get(id);
+          if (c) { map.focusCountry(id, false); openDetail('c', c, { scene: sc }); }
+        } else {
+          var it = byIssueId.get(id);
+          if (it) { setTab('history'); openDetail('i', it, { scene: sc }); }
+        }
+      }, 90);
+    }
+  } catch (_) { }
 })();
