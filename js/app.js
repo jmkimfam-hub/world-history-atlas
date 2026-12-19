@@ -710,7 +710,7 @@
       bodyTop =
         '<div class="facts">' +
         '<div class="fact"><b>인구</b><span title="' + (item.pop != null ? Number(item.pop).toLocaleString('ko-KR') + '명' : '') + '">' + fmtPop(item.pop) + '</span><em>' + (item.popYear || '') + '년 기준</em></div>' +
-        '<div class="fact"><b>면적</b><span>' + fmtArea(item.area) + '</span><em>km²</em></div>' +
+        '<div class="fact"><b>면적</b><span>' + Number(item.area).toLocaleString('ko-KR', { maximumFractionDigits: item.area < 10 ? 2 : 0 }) + '</span><em>km²</em></div>' +
         '<div class="fact"><b>수도</b><span>' + esc(item.capKo) + '</span><em>' + esc(item.capEn) + '</em></div>' +
         '<div class="fact"><b>대륙</b><span>' + esc(item.contLabel) + '</span><em>' + item.hist.length + '개 장면</em></div>' +
         '</div>';
@@ -730,6 +730,9 @@
         '</div>';
     }
     var scenes = item.hist;
+    if (!scenes || !scenes.length) {
+      scenes = [{ e: 'anc', y: '준비 중', t: '이야기를 준비하고 있어요', s: '이 나라의 역사 이야기는 곧 추가될 예정이에요.', a: 'dawn', p: 'day' }];
+    }
     detailEl.classList.remove('open');
     detailEl.innerHTML =
       '<header class="d-head">' +
@@ -817,7 +820,8 @@
     eraFilterEl.innerHTML = ERAS.map(function (e) {
       return '<button type="button" class="fchip' + (histState.era === e[0] ? ' on' : '') + '" data-era="' + e[0] + '">' + e[1] + '</button>';
     }).join('');
-    regFilterEl.innerHTML = [['all', '전체 지역']].concat(REG_ORDER.map(function (r) { return [r, r]; })).map(function (r) {
+    var regsPresent = REG_ORDER.filter(function (r) { return ISSUES.some(function (it) { return it.reg === r; }); });
+    regFilterEl.innerHTML = [['all', '전체 지역']].concat(regsPresent.map(function (r) { return [r, r]; })).map(function (r) {
       return '<button type="button" class="fchip' + (histState.reg === r[0] ? ' on' : '') + '" data-reg="' + r[0] + '">' + r[1] + '</button>';
     }).join('');
   }
