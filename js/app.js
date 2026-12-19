@@ -1,0 +1,1039 @@
+/* ==========================================================================
+   세계사 아틀라스 — app.js
+   지도(팬·줌·라벨·핀), 통합 검색, 세계사 타임라인, 국가·이슈 상세, 장면 재생기
+   ========================================================================== */
+(function () {
+  'use strict';
+
+  var COUNTRIES = window.ATLAS_COUNTRIES || [];
+  var ISSUES = window.ATLAS_ISSUES || [];
+
+  var ERA_LABEL = { anc: '고대', med: '중세', mod: '근대', con: '현대' };
+  var ERA_EMOJI = { anc: '🏺', med: '🏰', mod: '⛵', con: '🚀' };
+  var CONT_CLASS = {
+    '아시아': 'cont-asia', '유럽': 'cont-europe', '아프리카': 'cont-africa',
+    '북아메리카': 'cont-namerica', '남아메리카': 'cont-samerica', '오세아니아': 'cont-oceania'
+  };
+  var CONT_COLOR = {
+    '아시아': '#ffbd59', '유럽': '#a993f7', '아프리카': '#ff905e',
+    '북아메리카': '#52d1a6', '남아메리카': '#f97fa6', '오세아니아': '#4cc9e8'
+  };
+  var CONT_ORDER = ['아시아', '유럽', '아프리카', '북아메리카', '남아메리카', '오세아니아'];
+  var REG_ORDER = ['전 세계', '유럽', '동아시아', '서아시아', '남아시아', '아메리카', '아프리카', '오세아니아'];
+  var MAJOR = new Set(['US', 'CN', 'IN', 'RU', 'JP', 'DE', 'GB', 'FR', 'IT', 'ES', 'CA', 'AU', 'BR', 'MX', 'KR', 'ID', 'TR', 'SA', 'IR', 'EG', 'ZA', 'NG', 'AR', 'PK', 'BD', 'VN', 'TH', 'PH', 'PL', 'UA', 'SE', 'NO', 'FI', 'NL', 'BE', 'CH', 'AT', 'GR', 'PT', 'KZ', 'MN', 'CU', 'CO', 'PE', 'CL', 'NZ', 'MY', 'SG', 'IL', 'IQ', 'AE', 'DZ', 'MA', 'ET', 'KE', 'AF', 'MM', 'UZ', 'VE', 'SD', 'CD']);
+  var EXTRA_ALIAS = {
+    US: ['미합중국', 'USA', 'America'], GB: ['Britain', 'UK', 'England', '잉글랜드'], KR: ['대한민국', '남한'],
+    KP: ['조선', 'DPRK'], CN: ['중화인민공화국'], RU: ['Russian Federation'], TR: ['터키', 'Turkey'],
+    CZ: ['Czech Republic'], NL: ['Holland'], VA: ['Holy See', '교황청'], PS: ['Palestine'], TH: ['타이', 'Siam'],
+    MM: ['버마', 'Burma'], SZ: ['스와질란드', 'Swaziland'], TL: ['East Timor'], CD: ['DR Congo', '민주콩고', '자이르'],
+    CG: ['Congo Republic'], CI: ['Ivory Coast'], CV: ['Cape Verde'], FM: ['Micronesia'], ZA: ['남아공'],
+    DE: ['Germany', '독일연방'], FR: ['France', '프랑스공화국'], JP: ['Japan', '일본국'], IN: ['India', 'Bharat'],
+    BR: ['Brazil'], CA: ['Canada'], AU: ['Australia', '오스트레일리아'], NZ: ['New Zealand'], MX: ['Mexico'],
+    EG: ['Egypt'], GR: ['Greece', 'Hellas'], IT: ['Italy'], ES: ['Spain'], PT: ['Portugal'], SE: ['Sweden'],
+    NO: ['Norway'], FI: ['Finland'], DK: ['Denmark'], PL: ['Poland'], UA: ['Ukraine'], AR: ['Argentina'],
+    CL: ['Chile'], PE: ['Peru'], CO: ['Colombia'], CU: ['Cuba'], IL: ['Israel'], IQ: ['Iraq'], SY: ['Syria'],
+    IR: ['Iran', 'Persia'], SA: ['Saudi Arabia', '사우디'], AE: ['UAE'], AF: ['Afghanistan'], PK: ['Pakistan'],
+    BD: ['Bangladesh'], PH: ['Philippines'], MY: ['Malaysia'], SG: ['Singapore'], ID: ['Indonesia'], VN: ['Vietnam'],
+    MN: ['Mongolia'], KZ: ['Kazakhstan'], NG: ['Nigeria'], KE: ['Kenya'], ET: ['Ethiopia'], MA: ['Morocco'],
+    DZ: ['Algeria'], TN: ['Tunisia'], LY: ['Libya'], SD: ['Sudan'], BE: ['Belgium'], AT: ['Austria'],
+    HU: ['Hungary'], RO: ['Romania'], BG: ['Bulgaria'], RS: ['Serbia'], HR: ['Croatia'], IE: ['Ireland'],
+    IS: ['Iceland'], QA: ['Qatar'], KW: ['Kuwait'], JO: ['Jordan'], LB: ['Lebanon'], OM: ['Oman'],
+    YE: ['Yemen'], GE: ['Georgia'], AM: ['Armenia'], AZ: ['Azerbaijan'], UZ: ['Uzbekistan'], KH: ['Cambodia'],
+    LA: ['Laos'], NP: ['Nepal'], LK: ['Sri Lanka'], BT: ['Bhutan'], MV: ['Maldives']
+  };
+
+  // ---------- 유틸 ----------
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (ch) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch];
+    });
+  }
+  function norm(s) { return String(s == null ? '' : s).toLowerCase().replace(/\s+/g, ''); }
+  function pad3(v) { return v == null || v === '' ? '' : String(v).padStart(3, '0'); }
+  function fmtPop(n) {
+    if (n == null || isNaN(n)) return '—';
+    n = Number(n);
+    if (n >= 1e8) return (n / 1e8).toFixed(1).replace(/\.0$/, '') + '억 명';
+    if (n >= 1e4) return Math.round(n / 1e4).toLocaleString('ko-KR') + '만 명';
+    return Math.round(n).toLocaleString('ko-KR') + '명';
+  }
+  function fmtArea(n) {
+    if (n == null || isNaN(n)) return '—';
+    n = Number(n);
+    var d = n < 10 ? 2 : 0;
+    return n.toLocaleString('ko-KR', { maximumFractionDigits: d }) + ' km²';
+  }
+
+  var byId = new Map();
+  var byN3 = new Map();
+  var byIssueId = new Map();
+
+  COUNTRIES.forEach(function (c) {
+    c.hist = c.hist || [];
+    c._id = c.id;
+    c._major = MAJOR.has(c.c2);
+    var aliases = (c.alias || []).concat(EXTRA_ALIAS[c.c2] || []);
+    c._hay = norm([c.ko, c.en, c.enOff, c.capKo, c.capEn, c.c3, c.c2].concat(aliases).join(' '));
+    byId.set(c.id, c);
+    byN3.set(c.n3, c);
+  });
+  ISSUES.forEach(function (it) {
+    it.hist = it.hist || [];
+    it._hay = norm([it.title, it.year, it.summary, it.people, (it.kw || []).join(' '), it.reg, (it.places || '')].join(' '));
+    byIssueId.set(it.id, it);
+  });
+
+  // ======================================================================
+  //  지도
+  // ======================================================================
+  var map = (function () {
+    var NS = 'http://www.w3.org/2000/svg';
+    var svg = document.getElementById('map');
+    var wrap = document.getElementById('mapWrap');
+    var mapRoot = document.getElementById('mapRoot');
+    var countriesG = document.getElementById('countries');
+    var graticuleEl = document.getElementById('graticule');
+    var pinLayer = document.getElementById('pinLayer');
+    var labelLayer = document.getElementById('labelLayer');
+    var hint = document.getElementById('mapHint');
+    var legendEl = document.getElementById('legend');
+    var zoomIn = document.getElementById('zoomIn');
+    var zoomOut = document.getElementById('zoomOut');
+    var zoomReset = document.getElementById('zoomReset');
+
+    var w = 0, h = 0, projection = null, pathGen = null;
+    var worldBox = { x0: 0, y0: 0, x1: 0, y1: 0 };
+    var wcx = 0, wcy = 0;
+    var state = { cx: 0, cy: 0, k: 1 };
+    var anim = null;
+    var selectedId = null;
+    var pins = [];
+    var labels = [];
+    var countryEls = {};
+    var hintGone = false;
+    var legendActive = null;
+    var K_MAX = 14;
+
+    function hideHint() {
+      if (hintGone) return;
+      hintGone = true;
+      hint.classList.add('gone');
+    }
+
+    function polygonsOf(f) {
+      var g = f.geometry || f;
+      if (!g || !g.coordinates) return [];
+      return g.type === 'Polygon' ? [g.coordinates] : g.coordinates;
+    }
+    function polyArea(poly) { return d3.geoArea({ type: 'Polygon', coordinates: poly }); }
+    function largestPoly(polys) {
+      var best = null, ba = -1;
+      polys.forEach(function (p) { var a = polyArea(p); if (a > ba) { ba = a; best = p; } });
+      return best;
+    }
+    function clusterBounds(f) {
+      var polys = polygonsOf(f);
+      if (!polys.length) return null;
+      var main = largestPoly(polys);
+      var mc = d3.geoCentroid({ type: 'Polygon', coordinates: main });
+      var x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      polys.forEach(function (poly) {
+        var ctr = d3.geoCentroid({ type: 'Polygon', coordinates: poly });
+        if (!isFinite(ctr[0]) || !isFinite(ctr[1])) return;
+        if (d3.geoDistance(ctr, mc) > 0.5) return; // 너무 먼 섬(해외 영토 등)은 빼고
+        var b = pathGen.bounds({ type: 'Polygon', coordinates: poly });
+        if (!isFinite(b[0][0]) || !isFinite(b[0][1])) return;
+        x0 = Math.min(x0, b[0][0]); y0 = Math.min(y0, b[0][1]);
+        x1 = Math.max(x1, b[1][0]); y1 = Math.max(y1, b[1][1]);
+      });
+      if (!isFinite(x0)) {
+        var mb = pathGen.bounds({ type: 'Polygon', coordinates: main });
+        x0 = mb[0][0]; y0 = mb[0][1]; x1 = mb[1][0]; y1 = mb[1][1];
+      }
+      return { x0: x0, y0: y0, x1: x1, y1: y1, cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, w: x1 - x0, h: y1 - y0 };
+    }
+
+    function build() {
+      var rw = wrap.clientWidth, rh = wrap.clientHeight;
+      if (rw < 30 || rh < 30) return;
+      w = Math.round(rw); h = Math.round(rh);
+      svg.setAttribute('viewBox', '0 0 ' + w + ' ' + h);
+
+      projection = d3.geoNaturalEarth1().fitExtent([[10, 10], [w - 10, h - 10]], { type: 'Sphere' });
+      pathGen = d3.geoPath(projection);
+
+      graticuleEl.setAttribute('d', pathGen(d3.geoGraticule10()) || '');
+
+      var topo = window.WORLD_TOPO;
+      var fc = topojson.feature(topo, topo.objects.countries);
+      var featById = {};
+      var html = '';
+      fc.features.forEach(function (f) {
+        var n3 = pad3(f.id);
+        var d = pathGen(f);
+        if (!d) return;
+        if (n3 === '010') { html += '<path class="cont-antarctica" d="' + d + '"/>'; return; }
+        var c = byN3.get(n3);
+        if (c) {
+          featById[c.id] = f;
+          html += '<path class="country ' + (CONT_CLASS[c.cont] || 'cont-other') + '" data-cid="' + c.id + '" d="' + d + '"/>';
+        } else {
+          html += '<path class="cont-other" d="' + d + '"/>';
+        }
+      });
+      countriesG.innerHTML = html;
+      countryEls = {};
+      Array.prototype.forEach.call(countriesG.querySelectorAll('.country'), function (el) {
+        countryEls[el.getAttribute('data-cid')] = el;
+      });
+
+      var wb = pathGen.bounds({ type: 'Sphere' });
+      worldBox = { x0: wb[0][0], y0: wb[0][1], x1: wb[1][0], y1: wb[1][1] };
+      wcx = (worldBox.x0 + worldBox.x1) / 2; wcy = (worldBox.y0 + worldBox.y1) / 2;
+
+      var pinList = [], labelList = [];
+      var NS_ = NS;
+      COUNTRIES.forEach(function (c) {
+        var f = featById[c.id];
+        c._feat = f || null;
+        if (f) {
+          c._areaPx = pathGen.area(f);
+          var cb = clusterBounds(f);
+          c._b = cb;
+          c._ax = cb.cx; c._ay = cb.cy;
+        } else {
+          var ll = c.latlng || [0, 0];
+          var pt = projection([ll[1], ll[0]]) || [w / 2, h / 2];
+          c._b = { x0: pt[0] - 4, y0: pt[1] - 4, x1: pt[0] + 4, y1: pt[1] + 4, cx: pt[0], cy: pt[1], w: 8, h: 8 };
+          c._ax = pt[0]; c._ay = pt[1]; c._areaPx = 0;
+        }
+        c._pin = !f || (c.area || 0) < 22000;
+      });
+
+      // 핀(작은 나라) — 인구 많은 순으로 겹치면 뒤의 것이 숨는다
+      pinLayer.innerHTML = '';
+      COUNTRIES.filter(function (c) { return c._pin; }).forEach(function (c) {
+        var g = document.createElementNS(NS_, 'g');
+        g.setAttribute('class', 'pin');
+        g.setAttribute('data-cid', c.id);
+        var halo = document.createElementNS(NS_, 'circle');
+        halo.setAttribute('class', 'pin-halo');
+        halo.setAttribute('r', '5');
+        halo.setAttribute('stroke', CONT_COLOR[c.cont] || '#9fb7c9');
+        var dot = document.createElementNS(NS_, 'circle');
+        dot.setAttribute('class', 'pin-dot');
+        dot.setAttribute('r', '4.3');
+        dot.setAttribute('fill', CONT_COLOR[c.cont] || '#9fb7c9');
+        g.appendChild(halo); g.appendChild(dot);
+        g.style.display = 'none';
+        pinLayer.appendChild(g);
+        pinList.push({ id: c.id, x: c._ax, y: c._ay, node: g, pop: c.pop || 0 });
+      });
+      pins = pinList.sort(function (a, b) { return b.pop - a.pop; });
+
+      // 라벨
+      labelLayer.innerHTML = '';
+      labels = COUNTRIES.map(function (c) {
+        var t = document.createElementNS(NS_, 'text');
+        t.setAttribute('class', 'mlabel' + (c._major ? ' major' : ''));
+        t.textContent = c.ko;
+        t.style.display = 'none';
+        labelLayer.appendChild(t);
+        return {
+          id: c.id, x: c._ax, y: c._ay, node: t, text: c.ko, major: c._major ? 1 : 0,
+          pri: c._major ? (1e12 + (c.pop || 0)) : (c.pop || 0) + (c.area || 0)
+        };
+      }).sort(function (a, b) { return b.pri - a.pri; });
+
+      state = { cx: wcx, cy: wcy, k: 1 };
+      applyView();
+      syncSelection();
+    }
+
+    function applyView() {
+      if (!w) return;
+      state.k = Math.max(1, Math.min(K_MAX, state.k));
+      if (state.k <= 1.0001) { state.k = 1; state.cx = wcx; state.cy = wcy; }
+      state.cx = Math.max(worldBox.x0, Math.min(worldBox.x1, state.cx));
+      state.cy = Math.max(worldBox.y0, Math.min(worldBox.y1, state.cy));
+      var k = state.k;
+      var tx = w / 2 - k * state.cx;
+      var ty = h / 2 - k * state.cy;
+      mapRoot.setAttribute('transform', 'translate(' + tx.toFixed(2) + ' ' + ty.toFixed(2) + ') scale(' + k.toFixed(4) + ')');
+      layoutPins(tx, ty, k);
+      layoutLabels(tx, ty, k);
+    }
+
+    function layoutPins(tx, ty, k) {
+      var shown = [];
+      for (var i = 0; i < pins.length; i++) {
+        var p = pins[i];
+        var sx = tx + k * p.x, sy = ty + k * p.y;
+        if (sx < 2 || sx > w - 2 || sy < 2 || sy > h - 2) { p.node.style.display = 'none'; continue; }
+        if (p.id !== selectedId) {
+          var hit = false;
+          for (var j = 0; j < shown.length; j++) {
+            var q = shown[j];
+            if (Math.abs(q.x - sx) < 13 && Math.abs(q.y - sy) < 13) { hit = true; break; }
+          }
+          if (hit) { p.node.style.display = 'none'; continue; }
+        }
+        shown.push({ x: sx, y: sy });
+        p.node.style.display = '';
+        p.node.setAttribute('transform', 'translate(' + sx.toFixed(1) + ' ' + sy.toFixed(1) + ')');
+      }
+    }
+
+    function layoutLabels(tx, ty, k) {
+      var cap = k < 1.2 ? 30 : k < 1.8 ? 60 : k < 2.8 ? 100 : k < 5 ? 150 : 999;
+      var fs = k >= 4 ? 13 : 12;
+      var boxes = [], count = 0;
+      for (var i = 0; i < labels.length; i++) {
+        var L = labels[i];
+        var sx = tx + k * L.x, sy = ty + k * L.y;
+        if (sx < -30 || sx > w + 30 || sy < 0 || sy > h || count >= cap) { L.node.style.display = 'none'; continue; }
+        var fsize = L.major ? fs + 1 : fs;
+        var tw = L.text.length * fsize * 1.0 + 6;
+        var bx0 = sx - tw / 2, bx1 = sx + tw / 2, by0 = sy - fsize - 4, by1 = sy + 1;
+        var hit = false;
+        for (var b = 0; b < boxes.length; b++) {
+          var bb = boxes[b];
+          if (bx0 < bb[2] + 2 && bx1 > bb[0] - 2 && by0 < bb[3] + 1 && by1 > bb[1] - 1) { hit = true; break; }
+        }
+        if (hit) { L.node.style.display = 'none'; continue; }
+        boxes.push([bx0, by0, bx1, by1]);
+        L.node.setAttribute('x', sx.toFixed(1));
+        L.node.setAttribute('y', (sy - 3).toFixed(1));
+        L.node.setAttribute('font-size', fsize);
+        L.node.style.display = '';
+        count++;
+      }
+    }
+
+    function select(id) {
+      selectedId = id;
+      syncSelection();
+    }
+    function syncSelection() {
+      Object.keys(countryEls).forEach(function (cid) {
+        countryEls[cid].classList.toggle('sel', cid === selectedId);
+      });
+      pins.forEach(function (p) { p.node.classList.toggle('sel', p.id === selectedId); });
+      if (selectedId) applyView();
+    }
+
+    function animateTo(target, ms) {
+      if (anim) cancelAnimationFrame(anim);
+      var from = { cx: state.cx, cy: state.cy, k: state.k };
+      var k1 = Math.max(1, Math.min(K_MAX, target.k));
+      var t0 = performance.now(); var dur = ms || 750;
+      function step(now) {
+        var p = Math.min(1, (now - t0) / dur);
+        var e = p < .5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
+        state.k = from.k * Math.pow(k1 / from.k, e);
+        state.cx = from.cx + (target.cx - from.cx) * e;
+        state.cy = from.cy + (target.cy - from.cy) * e;
+        applyView();
+        if (p < 1) anim = requestAnimationFrame(step);
+        else { anim = null; state.k = k1; state.cx = target.cx; state.cy = target.cy; applyView(); }
+      }
+      anim = requestAnimationFrame(step);
+    }
+    function stopAnim() { if (anim) { cancelAnimationFrame(anim); anim = null; } }
+
+    function zoomAt(px, py, factor, animated) {
+      stopAnim();
+      var k0 = state.k;
+      var k1 = Math.max(1, Math.min(K_MAX, k0 * factor));
+      if (Math.abs(k1 - k0) < 1e-4) return;
+      var bx = state.cx + (px - w / 2) / k0, by = state.cy + (py - h / 2) / k0;
+      var target = { cx: bx - (px - w / 2) / k1, cy: by - (py - h / 2) / k1, k: k1 };
+      if (animated) animateTo(target, 220);
+      else { state.k = k1; state.cx = target.cx; state.cy = target.cy; applyView(); }
+    }
+
+    function resetView(animated) {
+      stopAnim();
+      legendActive = null; syncLegend();
+      if (animated) animateTo({ cx: wcx, cy: wcy, k: 1 }, 550);
+      else { state = { cx: wcx, cy: wcy, k: 1 }; applyView(); }
+    }
+
+    function focusCountry(id, animated) {
+      var c = byId.get(id);
+      if (!c || !c._b) return;
+      stopAnim();
+      var b = c._b;
+      var padX = Math.min(110, w * 0.14), padY = Math.min(110, h * 0.14);
+      var k = Math.min((w - padX * 2) / Math.max(b.w, 16), (h - padY * 2) / Math.max(b.h, 16));
+      k = Math.max(1.35, Math.min(12, k));
+      var target = { cx: b.cx, cy: b.cy, k: k };
+      if (animated === false) { state = target; applyView(); }
+      else animateTo(target, 760);
+    }
+
+    function focusContinent(cont) {
+      if (legendActive === cont) { resetView(true); return; }
+      legendActive = cont; syncLegend();
+      var x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      COUNTRIES.forEach(function (c) {
+        if (c.cont !== cont || !c._b) return;
+        x0 = Math.min(x0, c._b.x0); x1 = Math.max(x1, c._b.x1);
+        y0 = Math.min(y0, c._b.y0); y1 = Math.max(y1, c._b.y1);
+      });
+      if (!isFinite(x0)) return;
+      var bw = x1 - x0, bh = y1 - y0;
+      var k = Math.min((w - 30) / bw, (h - 30) / bh);
+      k = Math.max(1, Math.min(6, k));
+      animateTo({ cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, k: k }, 700);
+    }
+
+    function syncLegend() {
+      Array.prototype.forEach.call(legendEl.children, function (b) {
+        b.classList.toggle('on', b.getAttribute('data-cont') === legendActive);
+      });
+    }
+
+    // ---- 포인터 조작(드래그·핀치) ----
+    var pointers = new Map();
+    var drag = null, pinch = null;
+
+    function midSvg(pts, rect) {
+      return { x: (pts[0].x + pts[1].x) / 2 - rect.left, y: (pts[0].y + pts[1].y) / 2 - rect.top };
+    }
+
+    svg.addEventListener('pointerdown', function (e) {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      try { svg.setPointerCapture(e.pointerId); } catch (_) { }
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      stopAnim();
+      if (pointers.size === 1) {
+        drag = {
+          px: e.clientX, py: e.clientY, cx: state.cx, cy: state.cy, moved: false, t0: performance.now(),
+          target: (e.target && e.target.closest) ? e.target.closest('[data-cid]') : null
+        };
+        svg.classList.add('dragging');
+      } else if (pointers.size === 2) {
+        drag = null;
+        var pts = Array.from(pointers.values());
+        pinch = { d0: Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y) || 1, k0: state.k, cx: state.cx, cy: state.cy, pts: [pts[0], pts[1]] };
+      }
+    });
+    svg.addEventListener('pointermove', function (e) {
+      var p = pointers.get(e.pointerId);
+      if (!p) return;
+      p.x = e.clientX; p.y = e.clientY;
+      if (pointers.size === 2 && pinch) {
+        var pts = Array.from(pointers.values());
+        var d = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y) || 1;
+        var rect = svg.getBoundingClientRect();
+        var k1 = Math.max(1, Math.min(K_MAX, pinch.k0 * d / pinch.d0));
+        var m0 = midSvg(pinch.pts, rect), m1 = midSvg(pts, rect);
+        var bx = pinch.cx + (m0.x - w / 2) / pinch.k0, by = pinch.cy + (m0.y - h / 2) / pinch.k0;
+        state.k = k1;
+        state.cx = bx - (m1.x - w / 2) / k1;
+        state.cy = by - (m1.y - h / 2) / k1;
+        hideHint();
+        applyView();
+      } else if (pointers.size === 1 && drag) {
+        var dx = e.clientX - drag.px, dy = e.clientY - drag.py;
+        if (!drag.moved && Math.hypot(dx, dy) > 6) { drag.moved = true; hideHint(); }
+        if (drag.moved) {
+          state.cx = drag.cx - dx / state.k;
+          state.cy = drag.cy - dy / state.k;
+          applyView();
+        }
+      }
+    });
+    function endPointer(e) {
+      if (!pointers.has(e.pointerId)) return;
+      pointers.delete(e.pointerId);
+      try { svg.releasePointerCapture(e.pointerId); } catch (_) { }
+      if (pointers.size === 1) {
+        var ent = Array.from(pointers.values())[0];
+        pinch = null;
+        drag = { px: ent.x, py: ent.y, cx: state.cx, cy: state.cy, moved: true, t0: performance.now(), target: null };
+        return;
+      }
+      if (pointers.size === 0) {
+        svg.classList.remove('dragging');
+        if (drag && !drag.moved && drag.target && (performance.now() - drag.t0) < 800) {
+          var cid = drag.target.getAttribute('data-cid');
+          var c = byId.get(cid);
+          if (c) { hideHint(); openDetail('c', c); }
+        }
+        drag = null; pinch = null;
+      }
+    }
+    svg.addEventListener('pointerup', endPointer);
+    svg.addEventListener('pointercancel', endPointer);
+
+    svg.addEventListener('wheel', function (e) {
+      e.preventDefault();
+      var rect = svg.getBoundingClientRect();
+      zoomAt(e.clientX - rect.left, e.clientY - rect.top, Math.exp(-e.deltaY * 0.0018), false);
+      hideHint();
+    }, { passive: false });
+
+    svg.addEventListener('dblclick', function (e) {
+      var rect = svg.getBoundingClientRect();
+      zoomAt(e.clientX - rect.left, e.clientY - rect.top, 1.9, true);
+      hideHint();
+    });
+
+    zoomIn.addEventListener('click', function () { zoomAt(w / 2, h / 2, 1.55, true); hideHint(); });
+    zoomOut.addEventListener('click', function () { zoomAt(w / 2, h / 2, 1 / 1.55, true); hideHint(); });
+    zoomReset.addEventListener('click', function () { resetView(true); });
+
+    // 범례
+    legendEl.innerHTML = CONT_ORDER.map(function (c) {
+      return '<button type="button" class="lg-chip" data-cont="' + c + '"><i style="background:' + CONT_COLOR[c] + '"></i>' + c + '</button>';
+    }).join('');
+    legendEl.addEventListener('click', function (e) {
+      var b = e.target.closest('.lg-chip');
+      if (b) { hideHint(); focusContinent(b.getAttribute('data-cont')); }
+    });
+
+    var rtime = 0;
+    function scheduleRebuild() {
+      clearTimeout(rtime);
+      rtime = setTimeout(function () { build(); if (selectedId) applyView(); }, 140);
+    }
+    if (window.ResizeObserver) {
+      var ro = new ResizeObserver(scheduleRebuild);
+      ro.observe(wrap);
+    } else {
+      window.addEventListener('resize', scheduleRebuild);
+    }
+
+    build();
+
+    return {
+      build: build,
+      applyView: applyView,
+      select: select,
+      focusCountry: focusCountry,
+      resetView: resetView,
+      onShown: function () { if (w) applyView(); }
+    };
+  })();
+
+  // ======================================================================
+  //  장면 재생기
+  // ======================================================================
+  function splitSentences(text) {
+    text = String(text || '');
+    var parts = text.match(/[^.!?。]+[.!?。]?["'”’」』]?\s*/g);
+    var arr = (parts && parts.join('').trim() === text.trim()) ? parts : [text];
+    var total = text.length || 1, pos = 0, out = [];
+    arr.forEach(function (p) {
+      var s = p.trim();
+      if (s) out.push({ text: s, start: pos / total });
+      pos += p.length;
+    });
+    if (!out.length) out.push({ text: text, start: 0 });
+    return out;
+  }
+
+  function mountPlayer(root, scenes, opts) {
+    opts = opts || {};
+    var total = scenes.length;
+    root.innerHTML =
+      '<div class="stage-wrap">' +
+      '<svg class="stage-art" viewBox="0 0 400 225" preserveAspectRatio="xMidYMid slice" aria-hidden="true"></svg>' +
+      '<div class="stage-top"><span class="chip chip-era"></span><span class="chip chip-year"></span><span class="chip stage-count"></span></div>' +
+      '<div class="stage-end" hidden><button type="button" class="btn-replay">↻ 처음부터 다시 보기</button></div>' +
+      '</div>' +
+      '<div class="caption"><div class="cap-title"></div><p class="cap-text"></p></div>' +
+      '<div class="segs"></div>' +
+      '<div class="controls">' +
+      '<button type="button" class="ctrl c-prev" aria-label="이전 장면">⏮</button>' +
+      '<button type="button" class="ctrl c-play" aria-label="재생 또는 일시정지">⏸</button>' +
+      '<button type="button" class="ctrl c-next" aria-label="다음 장면">⏭</button>' +
+      '<button type="button" class="ctrl c-speed" aria-label="재생 속도">1×</button>' +
+      '<span class="ctrl-state"></span>' +
+      '</div>' +
+      '<div class="era-strip"></div>';
+
+    var q = function (s) { return root.querySelector(s); };
+    var stageArt = q('.stage-art'), eraChip = q('.chip-era'), yearChip = q('.chip-year'), countChip = q('.stage-count');
+    var stageEnd = q('.stage-end'), capTitle = q('.cap-title'), capText = q('.cap-text');
+    var segsEl = q('.segs'), stripEl = q('.era-strip'), playBtn = q('.c-play'), speedBtn = q('.c-speed'), stateEl = q('.ctrl-state');
+
+    var SENT = scenes.map(function (sc) { return splitSentences(sc.s); });
+
+    segsEl.innerHTML = scenes.map(function (sc, i) {
+      return '<button type="button" class="seg era-' + sc.e + '" data-i="' + i + '" aria-label="' + (i + 1) + '번째 장면"><i><b></b></i></button>';
+    }).join('');
+    var segFills = Array.prototype.map.call(segsEl.querySelectorAll('.seg b'), function (b) { return b; });
+    stripEl.innerHTML = scenes.map(function (sc, i) {
+      return '<button type="button" class="era-chip era-' + sc.e + '" data-i="' + i + '">' +
+        '<span class="ec-era">' + (ERA_LABEL[sc.e] || '') + '</span>' +
+        '<span class="ec-year">' + esc(sc.y) + '</span>' +
+        '<span class="ec-title">' + esc(sc.t) + '</span></button>';
+    }).join('');
+    var stripChips = Array.prototype.slice.call(stripEl.querySelectorAll('.era-chip'));
+
+    var idx = 0, playing = false, speed = 1, elapsed = 0, dur = 10000, raf = 0, last = 0, ended = false;
+    var SPEEDS = [1, 1.5, 2, 0.5];
+
+    function paint() {
+      var p = Math.min(1, elapsed / dur);
+      if (segFills[idx]) segFills[idx].style.width = (p * 100).toFixed(1) + '%';
+      var spans = capText.children;
+      var ss = SENT[idx];
+      for (var k = 0; k < ss.length; k++) {
+        if (spans[k]) spans[k].classList.toggle('on', p >= ss[k].start - 0.001);
+      }
+    }
+
+    function show(i) {
+      idx = Math.max(0, Math.min(total - 1, i));
+      var sc = scenes[idx];
+      elapsed = 0; ended = false;
+      dur = Math.min(26000, Math.max(8500, 2600 + String(sc.s || '').length * 115));
+      stageEnd.hidden = true;
+      stageArt.innerHTML = window.ATLAS_ART.render(sc.a || 'dawn', sc.p, { flag: opts.flag || null });
+      eraChip.className = 'chip chip-era era-' + sc.e;
+      eraChip.textContent = ERA_LABEL[sc.e] || '';
+      yearChip.textContent = sc.y;
+      countChip.textContent = (idx + 1) + ' / ' + total;
+      capTitle.textContent = sc.t;
+      capText.innerHTML = SENT[idx].map(function (s, si) {
+        return '<span class="sent' + (si === 0 ? ' on' : '') + '">' + esc(s.text) + ' </span>';
+      }).join('');
+      segFills.forEach(function (b, j) { b.style.width = j < idx ? '100%' : '0%'; });
+      stripChips.forEach(function (c, j) { c.classList.toggle('on', j === idx); });
+      var chip = stripChips[idx];
+      if (chip && chip.scrollIntoView) {
+        try { chip.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' }); } catch (_) { }
+      }
+      if (opts.onChange) opts.onChange(idx);
+      paint();
+    }
+
+    function syncPlayUI() {
+      playBtn.textContent = playing ? '⏸' : '▶';
+      stateEl.textContent = playing ? '자동 재생 중' : (ended ? '재생 끝' : '일시정지');
+    }
+
+    function tick(ts) {
+      raf = 0;
+      if (!playing) return;
+      if (!last) last = ts;
+      var dt = ts - last; last = ts;
+      if (dt > 120) dt = 120;
+      elapsed += dt * speed;
+      if (elapsed >= dur) {
+        if (idx < total - 1) { show(idx + 1); last = 0; }
+        else {
+          elapsed = dur; playing = false; ended = true;
+          stageEnd.hidden = false; syncPlayUI(); paint();
+          return;
+        }
+      } else paint();
+      raf = requestAnimationFrame(tick);
+    }
+
+    function play() {
+      if (playing) return;
+      if (ended) { show(0); }
+      playing = true; last = 0; syncPlayUI();
+      if (!raf) raf = requestAnimationFrame(tick);
+    }
+    function pause() {
+      if (!playing) return;
+      playing = false; syncPlayUI();
+    }
+    function stop() {
+      playing = false;
+      if (raf) cancelAnimationFrame(raf);
+      raf = 0;
+    }
+    function jump(i) {
+      show(i);
+      if (playing) { last = 0; if (!raf) raf = requestAnimationFrame(tick); }
+    }
+
+    playBtn.addEventListener('click', function () { if (playing) pause(); else play(); });
+    q('.c-prev').addEventListener('click', function () {
+      if (idx > 0) jump(idx - 1); else { show(0); last = 0; }
+    });
+    q('.c-next').addEventListener('click', function () {
+      if (idx < total - 1) jump(idx + 1);
+      else { elapsed = dur; playing = false; ended = true; stageEnd.hidden = false; syncPlayUI(); paint(); }
+    });
+    speedBtn.addEventListener('click', function () {
+      var p = SPEEDS.indexOf(speed);
+      speed = SPEEDS[(p + 1) % SPEEDS.length];
+      speedBtn.textContent = speed + '×';
+    });
+    q('.btn-replay').addEventListener('click', function () { show(0); play(); });
+    segsEl.addEventListener('click', function (e) {
+      var b = e.target.closest('.seg');
+      if (b) jump(+b.getAttribute('data-i'));
+    });
+    stripEl.addEventListener('click', function (e) {
+      var b = e.target.closest('.era-chip');
+      if (b) jump(+b.getAttribute('data-i'));
+    });
+
+    show(opts.startScene || 0);
+    syncPlayUI();
+    play();
+
+    return { jump: jump, stop: stop, play: play, pause: pause };
+  }
+
+  // ======================================================================
+  //  상세 시트
+  // ======================================================================
+  var detailEl = document.getElementById('detail');
+  var backdrop = document.getElementById('detailBackdrop');
+  var playerCtl = null;
+  var detailOpen = false;
+  var pushedDetail = false;
+
+  function openDetail(kind, item, opts) {
+    opts = opts || {};
+    if (playerCtl) { playerCtl.stop(); playerCtl = null; }
+    var isCountry = kind === 'c';
+    var headHtml, bodyTop;
+    if (isCountry) {
+      headHtml =
+        '<div class="d-flag"><img src="' + item.flag + '" alt="' + esc(item.ko) + ' 국기"></div>' +
+        '<div class="d-headtxt">' +
+        '<div class="d-eyebrow">국가 · ' + esc(item.contLabel) + ' · ' + item.hist.length + '개 장면</div>' +
+        '<h2 class="d-title">' + esc(item.ko) + '</h2>' +
+        '<div class="d-sub">' + esc(item.en) + ' · ' + esc(item.enOff) + '</div>' +
+        '</div>';
+      bodyTop =
+        '<div class="facts">' +
+        '<div class="fact"><b>인구</b><span title="' + (item.pop != null ? Number(item.pop).toLocaleString('ko-KR') + '명' : '') + '">' + fmtPop(item.pop) + '</span><em>' + (item.popYear || '') + '년 기준</em></div>' +
+        '<div class="fact"><b>면적</b><span>' + fmtArea(item.area) + '</span><em>km²</em></div>' +
+        '<div class="fact"><b>수도</b><span>' + esc(item.capKo) + '</span><em>' + esc(item.capEn) + '</em></div>' +
+        '<div class="fact"><b>대륙</b><span>' + esc(item.contLabel) + '</span><em>' + item.hist.length + '개 장면</em></div>' +
+        '</div>';
+    } else {
+      headHtml =
+        '<div class="d-flag" style="display:grid;place-items:center;font-size:26px;background:#fff3dc">' + (ERA_EMOJI[item.e] || '📜') + '</div>' +
+        '<div class="d-headtxt">' +
+        '<div class="d-eyebrow">세계사 · ' + (ERA_LABEL[item.e] || '') + ' · ' + esc(item.reg || '') + '</div>' +
+        '<h2 class="d-title">' + esc(item.title) + '</h2>' +
+        '<div class="d-sub">' + esc(item.year) + '</div>' +
+        '</div>';
+      bodyTop =
+        '<div class="isum era-' + item.e + '">' +
+        '<div class="is-top"><span class="tag era">' + (ERA_LABEL[item.e] || '') + '</span><span class="tag">' + esc(item.year) + '</span><span class="tag">' + esc(item.reg || '') + '</span></div>' +
+        '<p>' + esc(item.summary) + '</p>' +
+        (item.people ? '<div class="is-people"><b>주요 인물·지역</b>' + esc(item.people) + '</div>' : '') +
+        '</div>';
+    }
+    var scenes = item.hist;
+    detailEl.classList.remove('open');
+    detailEl.innerHTML =
+      '<header class="d-head">' +
+      '<button type="button" class="d-close" aria-label="닫기">←</button>' + headHtml +
+      '</header>' +
+      '<div class="d-scroll">' + bodyTop +
+      '<div class="player"></div>' +
+      '<div class="story"><h3>한눈에 보는 이야기 순서</h3><ol class="story-list">' +
+      scenes.map(function (sc, i) {
+        return '<li class="story-li"><button type="button" class="story-item era-' + sc.e + '" data-i="' + i + '">' +
+          '<span class="si-era">' + (ERA_LABEL[sc.e] || '') + '</span>' +
+          '<span class="si-body"><small>' + esc(sc.y) + '</small><b>' + esc(sc.t) + '</b><p>' + esc(sc.s) + '</p></span></button></li>';
+      }).join('') +
+      '</ol></div></div>';
+
+    var storyItems = Array.prototype.slice.call(detailEl.querySelectorAll('.story-item'));
+    playerCtl = mountPlayer(detailEl.querySelector('.player'), scenes, {
+      flag: isCountry ? item.flag : null,
+      startScene: opts.scene || 0,
+      onChange: function (i) {
+        storyItems.forEach(function (el, j) { el.classList.toggle('on', j === i); });
+      }
+    });
+    storyItems.forEach(function (el) {
+      el.addEventListener('click', function () { playerCtl.jump(+el.getAttribute('data-i')); });
+    });
+    detailEl.querySelector('.d-close').addEventListener('click', function () { closeDetail(false); });
+    detailEl.querySelector('.d-scroll').scrollTop = 0;
+
+    backdrop.hidden = false; detailEl.hidden = false;
+    detailOpen = true;
+    if (isCountry) map.select(item.id); else map.select(null);
+    requestAnimationFrame(function () {
+      backdrop.classList.add('open');
+      detailEl.classList.add('open');
+    });
+    if (!pushedDetail) {
+      try { history.pushState({ atlasDetail: 1 }, ''); pushedDetail = true; } catch (_) { }
+    }
+  }
+
+  function closeDetail(fromPop) {
+    if (!detailOpen) return;
+    detailOpen = false;
+    detailEl.classList.remove('open');
+    backdrop.classList.remove('open');
+    if (playerCtl) { playerCtl.stop(); }
+    setTimeout(function () {
+      if (!detailOpen) {
+        detailEl.hidden = true; backdrop.hidden = true;
+        detailEl.innerHTML = '';
+        playerCtl = null;
+      }
+    }, 330);
+    if (pushedDetail && !fromPop) {
+      pushedDetail = false;
+      try { history.back(); } catch (_) { }
+    }
+    if (fromPop) pushedDetail = false;
+  }
+  backdrop.addEventListener('click', function () { closeDetail(false); });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') {
+      if (detailOpen) closeDetail(false);
+      else hideSearch();
+    }
+  });
+  window.addEventListener('popstate', function () {
+    if (detailOpen) closeDetail(true);
+  });
+
+  // ======================================================================
+  //  세계사 탭
+  // ======================================================================
+  var histState = { era: 'all', reg: 'all' };
+  var eraFilterEl = document.getElementById('eraFilter');
+  var regFilterEl = document.getElementById('regFilter');
+  var issueListEl = document.getElementById('issueList');
+  var histCountEl = document.getElementById('histCount');
+  var histSubEl = document.getElementById('histSub');
+
+  var ERAS = [['all', '전체'], ['anc', '고대'], ['med', '중세'], ['mod', '근대'], ['con', '현대']];
+
+  function renderFilters() {
+    eraFilterEl.innerHTML = ERAS.map(function (e) {
+      return '<button type="button" class="fchip' + (histState.era === e[0] ? ' on' : '') + '" data-era="' + e[0] + '">' + e[1] + '</button>';
+    }).join('');
+    regFilterEl.innerHTML = [['all', '전체 지역']].concat(REG_ORDER.map(function (r) { return [r, r]; })).map(function (r) {
+      return '<button type="button" class="fchip' + (histState.reg === r[0] ? ' on' : '') + '" data-reg="' + r[0] + '">' + r[1] + '</button>';
+    }).join('');
+  }
+  function renderIssueList() {
+    var list = ISSUES.filter(function (it) {
+      return (histState.era === 'all' || it.e === histState.era) && (histState.reg === 'all' || it.reg === histState.reg);
+    });
+    histCountEl.textContent = '세계사 큰 사건 ' + ISSUES.length + '개 중 ' + list.length + '개 · 시대순';
+    if (!list.length) {
+      issueListEl.innerHTML = '<div class="timeline-empty">이 조건에 맞는 이슈가 없어요.<br>다른 시대나 지역을 골라 보세요!</div>';
+      return;
+    }
+    issueListEl.innerHTML = list.map(function (it) {
+      return '<button type="button" class="issue-card era-' + it.e + '" data-id="' + it.id + '">' +
+        '<div class="ic-top"><span class="ic-year">' + esc(it.year) + '</span></div>' +
+        '<div class="ic-title">' + esc(it.title) + '</div>' +
+        '<div class="ic-sum">' + esc(it.summary) + '</div>' +
+        '<div class="ic-top" style="margin-top:6px"><span class="tag era">' + (ERA_LABEL[it.e] || '') + '</span><span class="tag">' + esc(it.reg || '') + '</span><span class="tag">' + it.hist.length + '개 장면</span></div>' +
+        '</button>';
+    }).join('');
+  }
+  eraFilterEl.addEventListener('click', function (e) {
+    var b = e.target.closest('.fchip'); if (!b) return;
+    histState.era = b.getAttribute('data-era'); renderFilters(); renderIssueList();
+  });
+  regFilterEl.addEventListener('click', function (e) {
+    var b = e.target.closest('.fchip'); if (!b) return;
+    histState.reg = b.getAttribute('data-reg'); renderFilters(); renderIssueList();
+  });
+  issueListEl.addEventListener('click', function (e) {
+    var b = e.target.closest('.issue-card'); if (!b) return;
+    var it = byIssueId.get(b.getAttribute('data-id'));
+    if (it) openDetail('i', it);
+  });
+  histSubEl.textContent = '고대 4대 문명부터 오늘까지 · 큰 사건 ' + ISSUES.length + '개를 시간 순서로';
+  renderFilters();
+  renderIssueList();
+
+  // ======================================================================
+  //  통합 검색
+  // ======================================================================
+  var searchInput = document.getElementById('searchInput');
+  var searchResults = document.getElementById('searchResults');
+  var searchClear = document.getElementById('searchClear');
+  var searchWrap = document.getElementById('searchWrap');
+  var searchCursor = -1;
+  var searchFlat = [];
+
+  function runSearch(q) {
+    var nq = norm(q);
+    if (!nq) return null;
+    var countryHits = [], issueHits = [], sceneHits = [];
+    COUNTRIES.forEach(function (c) {
+      var ko = norm(c.ko), en = norm(c.en);
+      var score = 0;
+      if (ko === nq || en === nq) score = 100;
+      else if (ko.indexOf(nq) === 0 || en.indexOf(nq) === 0) score = 90;
+      else if (c._hay.indexOf(nq) >= 0) score = 72;
+      if (score) countryHits.push({ kind: 'c', id: c.id, score: score });
+    });
+    ISSUES.forEach(function (it) {
+      var t = norm(it.title), score = 0;
+      if (t === nq) score = 99;
+      else if (t.indexOf(nq) === 0) score = 88;
+      else if (t.indexOf(nq) >= 0) score = 80;
+      else if (it._hay.indexOf(nq) >= 0) score = 64;
+      if (score) issueHits.push({ kind: 'i', id: it.id, score: score });
+    });
+    if (nq.length >= 2) {
+      var directC = {};
+      countryHits.forEach(function (h) { if (h.score >= 80) directC[h.id] = 1; });
+      var directI = {};
+      issueHits.forEach(function (h) { if (h.score >= 80) directI[h.id] = 1; });
+      COUNTRIES.forEach(function (c) {
+        if (directC[c.id]) return;
+        c.hist.forEach(function (sc, i) {
+          var hay = norm(sc.t + ' ' + sc.s + ' ' + sc.y);
+          if (hay.indexOf(nq) >= 0) sceneHits.push({ kind: 'c', id: c.id, scene: i, score: 40 + (norm(sc.t).indexOf(nq) >= 0 ? 20 : 0) });
+        });
+      });
+      ISSUES.forEach(function (it) {
+        if (directI[it.id]) return;
+        it.hist.forEach(function (sc, i) {
+          var hay = norm(sc.t + ' ' + sc.s + ' ' + sc.y);
+          if (hay.indexOf(nq) >= 0) sceneHits.push({ kind: 'i', id: it.id, scene: i, score: 40 + (norm(sc.t).indexOf(nq) >= 0 ? 20 : 0) });
+        });
+      });
+    }
+    countryHits.sort(function (a, b) { return b.score - a.score || (byId.get(b.id).pop || 0) - (byId.get(a.id).pop || 0); });
+    issueHits.sort(function (a, b) { return b.score - a.score; });
+    sceneHits.sort(function (a, b) { return b.score - a.score; });
+    return { c: countryHits.slice(0, 6), i: issueHits.slice(0, 6), s: sceneHits.slice(0, 5) };
+  }
+
+  function renderSearch(q) {
+    var r = runSearch(q);
+    searchFlat = [];
+    if (!r || (!r.c.length && !r.i.length && !r.s.length)) {
+      searchResults.innerHTML = '<div class="sr-empty">‘' + esc(q) + '’에 대한 결과가 없어요.<br>다른 낱말로 찾아 보세요. (예: 이집트, 세계대전, 나폴레옹)</div>';
+      searchResults.hidden = false;
+      return;
+    }
+    var html = '';
+    if (r.c.length) {
+      html += '<div class="sr-group">나라</div>';
+      r.c.forEach(function (h) {
+        var c = byId.get(h.id);
+        searchFlat.push({ kind: 'c', id: c.id });
+        html += '<button type="button" class="sr-item" data-kind="c" data-id="' + c.id + '">' +
+          '<img class="sr-flag" src="' + c.flag + '" alt="">' +
+          '<span class="sr-body"><span class="sr-t">' + esc(c.ko) + '</span>' +
+          '<span class="sr-s">' + esc(c.en) + ' · 수도 ' + esc(c.capKo) + ' · ' + esc(c.contLabel) + ' · ' + c.hist.length + '개 장면</span></span></button>';
+      });
+    }
+    if (r.i.length) {
+      html += '<div class="sr-group">세계사</div>';
+      r.i.forEach(function (h) {
+        var it = byIssueId.get(h.id);
+        searchFlat.push({ kind: 'i', id: it.id });
+        html += '<button type="button" class="sr-item" data-kind="i" data-id="' + it.id + '">' +
+          '<span class="sr-dot">' + (ERA_EMOJI[it.e] || '📜') + '</span>' +
+          '<span class="sr-body"><span class="sr-t">' + esc(it.title) + ' <span class="sr-kind">세계사</span></span>' +
+          '<span class="sr-s">' + esc(it.year) + ' · ' + esc(it.reg || '') + ' — ' + esc(it.summary) + '</span></span></button>';
+      });
+    }
+    if (r.s.length) {
+      html += '<div class="sr-group">역사 속 장면</div>';
+      r.s.forEach(function (h) {
+        var obj = h.kind === 'c' ? byId.get(h.id) : byIssueId.get(h.id);
+        var sc = obj.hist[h.scene];
+        searchFlat.push({ kind: h.kind, id: h.id, scene: h.scene });
+        var flagHtml = h.kind === 'c' ? '<img class="sr-flag" src="' + obj.flag + '" alt="">' : '<span class="sr-dot">' + (ERA_EMOJI[obj.e] || '📜') + '</span>';
+        var titleTxt = (h.kind === 'c' ? obj.ko : obj.title) + ' · ' + sc.t;
+        html += '<button type="button" class="sr-item" data-kind="' + h.kind + '" data-id="' + obj.id + '" data-scene="' + h.scene + '">' + flagHtml +
+          '<span class="sr-body"><span class="sr-t">' + esc(titleTxt) + ' <span class="sr-kind">장면</span></span>' +
+          '<span class="sr-s">' + esc(sc.y) + ' — ' + esc(sc.s) + '</span></span></button>';
+      });
+    }
+    searchResults.innerHTML = html;
+    searchResults.hidden = false;
+    searchCursor = -1;
+  }
+  function hideSearch() { searchResults.hidden = true; searchCursor = -1; }
+  function pickSearchItem(el) {
+    if (!el) return;
+    var kind = el.getAttribute('data-kind'), id = el.getAttribute('data-id');
+    var scene = el.getAttribute('data-scene');
+    hideSearch();
+    searchInput.blur();
+    if (kind === 'c') {
+      var c = byId.get(id); if (!c) return;
+      setTab('map');
+      map.focusCountry(c.id, true);
+      openDetail('c', c, scene != null ? { scene: +scene } : {});
+    } else if (kind === 'i') {
+      var it = byIssueId.get(id); if (!it) return;
+      setTab('history');
+      openDetail('i', it, scene != null ? { scene: +scene } : {});
+    }
+  }
+  searchInput.addEventListener('input', function () {
+    var q = searchInput.value.trim();
+    searchClear.hidden = !q;
+    if (!q) { hideSearch(); return; }
+    renderSearch(q);
+  });
+  searchInput.addEventListener('focus', function () {
+    if (searchInput.value.trim()) renderSearch(searchInput.value.trim());
+  });
+  searchInput.addEventListener('keydown', function (e) {
+    if (!searchResults.hidden && searchFlat.length) {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        searchCursor = (searchCursor + (e.key === 'ArrowDown' ? 1 : -1) + searchFlat.length) % searchFlat.length;
+        var els = searchResults.querySelectorAll('.sr-item');
+        els.forEach(function (el, i) { el.style.background = i === searchCursor ? '#e6f4ff' : ''; });
+        if (els[searchCursor] && els[searchCursor].scrollIntoView) els[searchCursor].scrollIntoView({ block: 'nearest' });
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        var item = searchCursor >= 0 ? searchFlat[searchCursor] : searchFlat[0];
+        var sel = searchResults.querySelectorAll('.sr-item')[searchCursor >= 0 ? searchCursor : 0];
+        if (sel) pickSearchItem(sel); else if (item) { }
+      } else if (e.key === 'Escape') { hideSearch(); searchInput.blur(); }
+    } else if (e.key === 'Escape') { searchInput.blur(); }
+  });
+  searchResults.addEventListener('click', function (e) {
+    var el = e.target.closest('.sr-item');
+    if (el) pickSearchItem(el);
+  });
+  document.addEventListener('pointerdown', function (e) {
+    if (!searchWrap.contains(e.target)) hideSearch();
+  });
+  searchClear.addEventListener('click', function () {
+    searchInput.value = ''; searchClear.hidden = true; hideSearch(); searchInput.focus();
+  });
+
+  // ======================================================================
+  //  탭·브랜드
+  // ======================================================================
+  function setTab(t) {
+    Array.prototype.forEach.call(document.querySelectorAll('.tab'), function (b) {
+      b.classList.toggle('active', b.getAttribute('data-tab') === t);
+      b.setAttribute('aria-selected', b.getAttribute('data-tab') === t ? 'true' : 'false');
+    });
+    document.getElementById('viewMap').classList.toggle('active', t === 'map');
+    document.getElementById('viewHistory').classList.toggle('active', t === 'history');
+    if (t === 'map') map.onShown();
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('.tab'), function (b) {
+    b.addEventListener('click', function () { setTab(b.getAttribute('data-tab')); });
+  });
+  document.getElementById('brandHome').addEventListener('click', function () {
+    setTab('map');
+    map.resetView(true);
+  });
+
+  // 첫 인사(살짝)
+  setTimeout(function () { map.applyView(); }, 60);
+})();
