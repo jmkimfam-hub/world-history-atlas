@@ -473,11 +473,11 @@
       }
       if (pointers.size === 0) {
         svg.classList.remove('dragging');
-        if (drag && !drag.moved && typeof e.clientX === 'number') {
+        if (drag && !drag.moved && e.type !== 'pointercancel' && typeof e.clientX === 'number') {
           var ux = e.clientX - drag.px, uy = e.clientY - drag.py;
           if (Math.hypot(ux, uy) > 16) drag.moved = true;
         }
-        if (drag && !drag.moved && drag.target && (performance.now() - drag.t0) < 900) {
+        if (drag && !drag.moved && e.type !== 'pointercancel' && drag.target && (performance.now() - drag.t0) < 900) {
           var cid = drag.target.getAttribute('data-cid');
           var c = byId.get(cid);
           if (c) {
