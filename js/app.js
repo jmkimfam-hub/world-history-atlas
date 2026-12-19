@@ -136,11 +136,15 @@
       if (!polys.length) return null;
       var main = largestPoly(polys);
       var mc = d3.geoCentroid({ type: 'Polygon', coordinates: main });
+      var mp = projection(mc) || [w / 2, h / 2];
+      var maxDx = w * 0.33;
       var x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
       polys.forEach(function (poly) {
         var ctr = d3.geoCentroid({ type: 'Polygon', coordinates: poly });
         if (!isFinite(ctr[0]) || !isFinite(ctr[1])) return;
         if (d3.geoDistance(ctr, mc) > 0.5) return; // 너무 먼 섬(해외 영토 등)은 빼고
+        var cp = projection(ctr);
+        if (!cp || Math.abs(cp[0] - mp[0]) > maxDx) return; // 날짜변경선 너머로 투영된 섬도 빼고
         var b = pathGen.bounds({ type: 'Polygon', coordinates: poly });
         if (!isFinite(b[0][0]) || !isFinite(b[0][1])) return;
         x0 = Math.min(x0, b[0][0]); y0 = Math.min(y0, b[0][1]);
@@ -150,7 +154,7 @@
         var mb = pathGen.bounds({ type: 'Polygon', coordinates: main });
         x0 = mb[0][0]; y0 = mb[0][1]; x1 = mb[1][0]; y1 = mb[1][1];
       }
-      return { x0: x0, y0: y0, x1: x1, y1: y1, cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, w: x1 - x0, h: y1 - y0 };
+      return { x0: x0, y0: y0, x1: x1, y1: y1, cx: mp[0], cy: mp[1], w: Math.max(x1 - x0, 8), h: Math.max(y1 - y0, 8) };
     }
 
     function build() {
@@ -208,6 +212,15 @@
           c._ax = pt[0]; c._ay = pt[1]; c._areaPx = 0;
         }
         c._pin = !f || (c.area || 0) < 22000;
+        if (c._pin) {
+          var llp = c.latlng || [0, 0];
+          var ppt = projection([llp[1], llp[0]]);
+          if (ppt) {
+            c._ax = ppt[0]; c._ay = ppt[1];
+            c._b.cx = ppt[0]; c._b.cy = ppt[1];
+            if (!f) { c._b.x0 = ppt[0] - 4; c._b.y0 = ppt[1] - 4; c._b.x1 = ppt[0] + 4; c._b.y1 = ppt[1] + 4; }
+          }
+        }
       });
 
       // 핀(작은 나라) — 인구 많은 순으로 겹치면 뒤의 것이 숨는다
@@ -1037,6 +1050,13 @@
     setTab('map');
     map.resetView(true);
   });
+
+  function fixPlaceholder() {
+    if (window.innerWidth < 560) searchInput.setAttribute('placeholder', '나라·수도·인물 검색');
+    else searchInput.setAttribute('placeholder', '나라·수도·인물 검색 (예: 이집트, 나폴레옹)');
+  }
+  fixPlaceholder();
+  window.addEventListener('resize', fixPlaceholder);
 
   // 첫 인사(살짝)
   setTimeout(function () { map.applyView(); }, 60);
