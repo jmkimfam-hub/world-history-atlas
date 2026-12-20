@@ -123,6 +123,7 @@
     var K_MAX = 14;
     var mapNotes = [];
     var zoomedCls = false;
+    var builtOnce = false;
 
     function hideHint() {
       if (hintGone) return;
@@ -304,6 +305,9 @@
     function build() {
       var rw = wrap.clientWidth, rh = wrap.clientHeight;
       if (rw < 30 || rh < 30) return;
+      // 창 크기가 바뀌어 다시 그릴 때는 보고 있던 위치·확대 상태를 그대로 보존한다.
+      // (첫 ResizeObserver 알림이 딥링크/검색 포커스를 덮어써 초기 화면으로 돌아가던 것도 막음)
+      var keep = builtOnce ? { cx: state.cx, cy: state.cy, k: state.k } : null;
       w = Math.round(rw); h = Math.round(rh);
       svg.setAttribute('viewBox', '0 0 ' + w + ' ' + h);
 
@@ -521,9 +525,10 @@
         });
       }
 
-      state = { cx: wcx, cy: wcy, k: 1 };
+      state = keep || { cx: wcx, cy: wcy, k: 1 };
       applyView();
       syncSelection();
+      builtOnce = true;
     }
 
     function applyView() {
