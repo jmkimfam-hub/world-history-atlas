@@ -192,6 +192,8 @@ img { -webkit-user-drag: none; }
 #map.dragging { cursor: grabbing; }
 
 /* 지구본 타원(바다) — 확대하면 사라져 지도가 화면 전체를 쓴다 */
+.ocean-full { fill: url(#oceanFullGrad); pointer-events: none; opacity: 0; transition: opacity .28s ease; }
+#map.is-zoomed .ocean-full { opacity: 1; }
 .ocean-sphere {
   fill: url(#oceanGrad); stroke: #3d92cc; stroke-width: 1.6;
   vector-effect: non-scaling-stroke; pointer-events: none;
@@ -215,7 +217,7 @@ img { -webkit-user-drag: none; }
 .tropic.equator { stroke: #fff0b8; stroke-opacity: .92; stroke-width: 1.5; stroke-dasharray: 9 5 2 5; }
 .ocean-label {
   font-family: var(--f-body); font-weight: 800; font-style: italic; text-anchor: middle;
-  fill: #f2fcff; fill-opacity: .8; letter-spacing: .16em;
+  fill: #f2fcff; fill-opacity: .84; letter-spacing: .16em;
   paint-order: stroke; stroke: rgba(32, 106, 160, .22); stroke-width: 2px; stroke-linejoin: round;
   pointer-events: none; user-select: none;
 }
