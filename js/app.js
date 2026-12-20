@@ -494,6 +494,19 @@
     svg.addEventListener('pointerup', endPointer);
     svg.addEventListener('pointercancel', endPointer);
 
+    // ---- 터치 기본 동작 흡수 (피클 앱 왼쪽 메뉴 스와이프 차단) ----
+    // 안드로이드 WebView 안에서 지도를 왼쪽으로 드래그하면 앱 자체의 좌우 스와이프/왼쪽 메뉴로
+    // 터치가 넘어갈 수 있다. 지도 위 터치의 기본 동작(스크롤·줌·합성 클릭)을 취소해 브라우저가
+    // 이 터치를 '처리된 것'으로 보고 부모 뷰에 넘기지 않게 한다.
+    // 지도 조작은 모두 위 pointer 이벤트로만 하므로 터치 기본 동작을 막아도 탭·드래그·핀치가 유지된다.
+    // 이 리스너는 #map(svg)에만 붙으므로 그 위에 떠 있는 줌 버튼(.map-zoom)과 범례(.legend)는 영향받지 않는다.
+    function absorbMapTouch(e) {
+      if (e.cancelable !== false) { try { e.preventDefault(); } catch (_) { } }
+      if (e.stopPropagation) e.stopPropagation();
+    }
+    svg.addEventListener('touchstart', absorbMapTouch, { passive: false });
+    svg.addEventListener('touchmove', absorbMapTouch, { passive: false });
+
     svg.addEventListener('wheel', function (e) {
       e.preventDefault();
       var rect = svg.getBoundingClientRect();
