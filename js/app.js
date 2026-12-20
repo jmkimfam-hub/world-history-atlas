@@ -100,6 +100,14 @@
     var zoomIn = document.getElementById('zoomIn');
     var zoomOut = document.getElementById('zoomOut');
     var zoomReset = document.getElementById('zoomReset');
+    var oceanSphere = document.getElementById('oceanSphere');
+    var oceanShade = document.getElementById('oceanShade');
+    var oceanGlint = document.getElementById('oceanGlint');
+    var sphereClipPath = document.getElementById('sphereClipPath');
+    var landShadow = document.getElementById('landShadow');
+    var landSilhouette = document.getElementById('landSilhouette');
+    var tropicLayer = document.getElementById('tropicLayer');
+    var mapNoteLayer = document.getElementById('mapNoteLayer');
 
     var w = 0, h = 0, projection = null, pathGen = null;
     var worldBox = { x0: 0, y0: 0, x1: 0, y1: 0 };
@@ -113,6 +121,8 @@
     var hintGone = false;
     var legendActive = null;
     var K_MAX = 14;
+    var mapNotes = [];
+    var zoomedCls = false;
 
     function hideHint() {
       if (hintGone) return;
@@ -131,7 +141,129 @@
       polys.forEach(function (p) { var a = polyArea(p); if (a > ba) { ba = a; best = p; } });
       return best;
     }
-    function clusterBounds(f) {
+
+    // ---------- Polylabel (pole of inaccessibility) ----------
+    // 영토 폴리곤 '안쪽'에 있으면서 경계에서 가장 멀리 떨어진 시각적 중심을 찾는다.
+    // (Mapbox polylabel 알고리즘을 외부 라이브러리 없이 순수 JS로 축약 구현)
+    function segDistSq(px, py, a, b) {
+      var ax = a[0], ay = a[1], bx = b[0], by = b[1];
+      var dx = bx - ax, dy = by - ay;
+      var len = dx * dx + dy * dy;
+      var t = len ? ((px - ax) * dx + (py - ay) * dy) / len : 0;
+      if (t < 0) t = 0; else if (t > 1) t = 1;
+      var ex = ax + t * dx - px, ey = ay + t * dy - py;
+      return ex * ex + ey * ey;
+    }
+    // rings: [외곽링, 구멍링...]
+    function polyDist(x, y, rings) {
+      var inside = false, min = Infinity;
+      for (var k = 0; k < rings.length; k++) {
+        var ring = rings[k];
+        for (var i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+          var a = ring[i], b = ring[j];
+          if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) inside = !inside;
+          var d = segDistSq(x, y, a, b);
+          if (d < min) min = d;
+        }
+      }
+      return (inside ? 1 : -1) * Math.sqrt(min);
+    }
+    function ringCentroid(ring) {
+      var area = 0, cx = 0, cy = 0;
+      for (var i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        var a = ring[i], b = ring[j];
+        var f = a[0] * b[1] - b[0] * a[1];
+        area += f; cx += (a[0] + b[0]) * f; cy += (a[1] + b[1]) * f;
+      }
+      if (!area) return [ring[0][0], ring[0][1]];
+      return [cx / (3 * area), cy / (3 * area)];
+    }
+    function polylabel(rings, precision) {
+      var outer = rings[0];
+      if (!outer || outer.length < 4) return null;
+      var minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      for (var i = 0; i < outer.length; i++) {
+        var p = outer[i];
+        if (p[0] < minX) minX = p[0]; if (p[0] > maxX) maxX = p[0];
+        if (p[1] < minY) minY = p[1]; if (p[1] > maxY) maxY = p[1];
+      }
+      var pw = maxX - minX, ph = maxY - minY;
+      if (!(pw > 0) || !(ph > 0)) return null;
+      precision = precision || 0.5;
+      var cellSize = Math.min(pw, ph);
+      var half = cellSize / 2;
+      // 이진 최대 힙 (cell.max 기준)
+      var queue = [];
+      function push(c) {
+        queue.push(c);
+        var i = queue.length - 1;
+        while (i > 0) {
+          var par = (i - 1) >> 1;
+          if (queue[par].max >= queue[i].max) break;
+          var t = queue[par]; queue[par] = queue[i]; queue[i] = t; i = par;
+        }
+      }
+      function pop() {
+        var top = queue[0], last = queue.pop();
+        if (queue.length) {
+          queue[0] = last;
+          var i = 0;
+          for (;;) {
+            var l = i * 2 + 1, r = l + 1, m = i;
+            if (l < queue.length && queue[l].max > queue[m].max) m = l;
+            if (r < queue.length && queue[r].max > queue[m].max) m = r;
+            if (m === i) break;
+            var t = queue[m]; queue[m] = queue[i]; queue[i] = t; i = m;
+          }
+        }
+        return top;
+      }
+      function cell(x, y, hh) {
+        var d = polyDist(x, y, rings);
+        return { x: x, y: y, h: hh, d: d, max: d + hh * Math.SQRT2 };
+      }
+      for (var gx = minX; gx < maxX; gx += cellSize) {
+        for (var gy = minY; gy < maxY; gy += cellSize) push(cell(gx + half, gy + half, half));
+      }
+      var c0 = ringCentroid(outer);
+      var best = cell(c0[0], c0[1], 0);
+      var bboxCell = cell(minX + pw / 2, minY + ph / 2, 0);
+      if (bboxCell.d > best.d) best = bboxCell;
+      var guard = 0;
+      while (queue.length && guard++ < 6000) {
+        var c = pop();
+        if (c.d > best.d) best = c;
+        if (c.max - best.d <= precision) continue;
+        var h2 = c.h / 2;
+        push(cell(c.x - h2, c.y - h2, h2));
+        push(cell(c.x + h2, c.y - h2, h2));
+        push(cell(c.x - h2, c.y + h2, h2));
+        push(cell(c.x + h2, c.y + h2, h2));
+      }
+      return [best.x, best.y];
+    }
+    // 경위도 링을 투영한 2D 링으로 (날짜변경선을 넘는 러시아 등은 이어 붙임)
+    function projectRing(ring, worldW, baseX) {
+      var out = [], offset = 0, prev = null, sumX = 0;
+      for (var i = 0; i < ring.length; i++) {
+        var pt = projection([ring[i][0], ring[i][1]]) || [w / 2, h / 2];
+        var x = pt[0] + offset;
+        if (prev !== null) {
+          var dx = x - prev;
+          if (dx > worldW / 2) { offset -= worldW; x -= worldW; }
+          else if (dx < -worldW / 2) { offset += worldW; x += worldW; }
+        }
+        out.push([x, pt[1]]);
+        sumX += x; prev = x;
+      }
+      if (baseX !== undefined && out.length) {
+        var shift = Math.round((baseX - sumX / out.length) / worldW) * worldW;
+        if (shift) for (var j = 0; j < out.length; j++) out[j][0] += shift;
+      }
+      return out;
+    }
+
+    function clusterBounds(f, worldW) {
       var polys = polygonsOf(f);
       if (!polys.length) return null;
       var main = largestPoly(polys);
@@ -154,7 +286,19 @@
         var mb = pathGen.bounds({ type: 'Polygon', coordinates: main });
         x0 = mb[0][0]; y0 = mb[0][1]; x1 = mb[1][0]; y1 = mb[1][1];
       }
-      return { x0: x0, y0: y0, x1: x1, y1: y1, cx: mp[0], cy: mp[1], w: Math.max(x1 - x0, 8), h: Math.max(y1 - y0, 8) };
+      // 라벨 앵커: 가장 큰 폴리곤 '내부'의 시각적 중심 (실패하면 기하학적 중심으로 대체)
+      var cx = mp[0], cy = mp[1];
+      try {
+        var outer = projectRing(main[0], worldW);
+        var bx = 0;
+        for (var q = 0; q < outer.length; q++) bx += outer[q][0];
+        bx = outer.length ? bx / outer.length : 0;
+        var rings = [outer];
+        for (var hI = 1; hI < main.length; hI++) rings.push(projectRing(main[hI], worldW, bx));
+        var pl = polylabel(rings, 0.5);
+        if (pl && isFinite(pl[0]) && isFinite(pl[1]) && polyDist(pl[0], pl[1], rings) > 0) { cx = pl[0]; cy = pl[1]; }
+      } catch (_) { }
+      return { x0: x0, y0: y0, x1: x1, y1: y1, cx: cx, cy: cy, w: Math.max(x1 - x0, 8), h: Math.max(y1 - y0, 8) };
     }
 
     function build() {
@@ -166,34 +310,120 @@
       projection = d3.geoNaturalEarth1().fitExtent([[10, 10], [w - 10, h - 10]], { type: 'Sphere' });
       pathGen = d3.geoPath(projection);
 
+      // 지구본 타원(바다) — Natural Earth 도법의 외곽 형태
+      var sphereD = pathGen({ type: 'Sphere' }) || '';
+      if (oceanSphere) oceanSphere.setAttribute('d', sphereD);
+      if (oceanShade) oceanShade.setAttribute('d', sphereD);
+      if (oceanGlint) oceanGlint.setAttribute('d', sphereD);
+      if (sphereClipPath) sphereClipPath.setAttribute('d', sphereD);
+
       graticuleEl.setAttribute('d', pathGen(d3.geoGraticule10()) || '');
+
+      // 적도·북회귀선·남회귀선 (학습용 점선)
+      if (tropicLayer) {
+        var parallelD = function (lat) {
+          var pts = [];
+          for (var lon = -180; lon <= 180; lon += 2) pts.push([lon, lat]);
+          return pathGen({ type: 'LineString', coordinates: pts }) || '';
+        };
+        tropicLayer.innerHTML =
+          '<path class="tropic equator" d="' + parallelD(0) + '"/>' +
+          '<path class="tropic" d="' + parallelD(23.436) + '"/>' +
+          '<path class="tropic" d="' + parallelD(-23.436) + '"/>';
+      }
 
       var topo = window.WORLD_TOPO;
       var fc = topojson.feature(topo, topo.objects.countries);
-      var featById = {};
-      var html = '';
+
+      // 110m 해안선 실루엣 — 연안 얕은 바다(셸프)·육지 그림자용(가바운 레이어)
+      if (landSilhouette && window.WORLD_LAND110) {
+        try {
+          var lf = topojson.feature(window.WORLD_LAND110, window.WORLD_LAND110.objects.countries);
+          landSilhouette.setAttribute('d', pathGen(lf) || '');
+        } catch (_) { }
+      }
+
+      var wb = pathGen.bounds({ type: 'Sphere' });
+      worldBox = { x0: wb[0][0], y0: wb[0][1], x1: wb[1][0], y1: wb[1][1] };
+      wcx = (worldBox.x0 + worldBox.x1) / 2; wcy = (worldBox.y0 + worldBox.y1) / 2;
+      var worldW = worldBox.x1 - worldBox.x0;
+
+      // 같은 국가 코드를 쓰는 부속 도서(예: 호주 + Ashmore and Cartier Is.)는 하나로 합는다
+      var groups = {}, order = [], antFeat = null;
       fc.features.forEach(function (f) {
         var n3 = pad3(f.id);
+        if (n3 === '010') { antFeat = f; return; }
+        var c = byN3.get(n3);
+        if (!c) { order.push({ other: f }); return; }
+        if (!groups[c.id]) { groups[c.id] = []; order.push({ cid: c.id }); }
+        groups[c.id].push(f);
+      });
+      function mergedFeature(list) {
+        if (list.length === 1) return list[0];
+        var polys = [];
+        list.forEach(function (f) { polygonsOf(f).forEach(function (p) { polys.push(p); }); });
+        return { type: 'Feature', id: list[0].id, properties: list[0].properties || {}, geometry: { type: 'MultiPolygon', coordinates: polys } };
+      }
+
+      // 국가별 명도 변주 — 이웃한 나라끼리 되도록 다른 단계(0~3)가 되게 배정
+      var shadeOf = {};
+      (function () {
+        var geoms = (topo.objects && topo.objects.countries && topo.objects.countries.geometries) || [];
+        var nbrs = null;
+        try { if (topojson.neighbors && geoms.length) nbrs = topojson.neighbors(geoms); } catch (_) { nbrs = null; }
+        var idByGeo = geoms.map(function (g) { var c = byN3.get(pad3(g.id)); return c ? c.id : null; });
+        var adj = {};
+        if (nbrs) {
+          geoms.forEach(function (g, i) {
+            var id = idByGeo[i]; if (!id) return;
+            (nbrs[i] || []).forEach(function (j) {
+              var oid = idByGeo[j];
+              if (oid && oid !== id) (adj[id] = adj[id] || []).push(oid);
+            });
+          });
+        }
+        var hsh = function (s) { var hv = 0; for (var i = 0; i < s.length; i++) hv = (hv * 31 + s.charCodeAt(i)) >>> 0; return hv; };
+        var sorted = COUNTRIES.slice().sort(function (a, b) {
+          var da = (adj[a.id] || []).length, db = (adj[b.id] || []).length;
+          return db - da || hsh(a.c2) - hsh(b.c2);
+        });
+        sorted.forEach(function (c) {
+          var cnt = [0, 0, 0, 0];
+          (adj[c.id] || []).forEach(function (nid) { if (shadeOf[nid] != null) cnt[shadeOf[nid]]++; });
+          var start = hsh(c.c2) % 4, best = start, bestCnt = Infinity;
+          for (var s = 0; s < 4; s++) {
+            var sh = (start + s) % 4;
+            if (cnt[sh] < bestCnt) { bestCnt = cnt[sh]; best = sh; }
+          }
+          shadeOf[c.id] = best;
+        });
+      })();
+
+      var featById = {};
+      var html = '';
+      order.forEach(function (item) {
+        if (item.other) {
+          var od = pathGen(item.other) || '';
+          if (od) html += '<path class="cont-other" d="' + od + '"/>';
+          return;
+        }
+        var c = byId.get(item.cid);
+        if (!c) return;
+        var f = mergedFeature(groups[c.id]);
         var d = pathGen(f);
         if (!d) return;
-        if (n3 === '010') { html += '<path class="cont-antarctica" d="' + d + '"/>'; return; }
-        var c = byN3.get(n3);
-        if (c) {
-          featById[c.id] = f;
-          html += '<path class="country ' + (CONT_CLASS[c.cont] || 'cont-other') + '" data-cid="' + c.id + '" d="' + d + '"/>';
-        } else {
-          html += '<path class="cont-other" d="' + d + '"/>';
-        }
+        featById[c.id] = f;
+        html += '<path class="country ' + (CONT_CLASS[c.cont] || 'cont-other') + ' shade-' + (shadeOf[c.id] || 0) + '" data-cid="' + c.id + '" d="' + d + '"/>';
       });
+      if (antFeat) {
+        var antD = pathGen(antFeat) || '';
+        if (antD) html += '<path class="cont-antarctica" d="' + antD + '"/>';
+      }
       countriesG.innerHTML = html;
       countryEls = {};
       Array.prototype.forEach.call(countriesG.querySelectorAll('.country'), function (el) {
         countryEls[el.getAttribute('data-cid')] = el;
       });
-
-      var wb = pathGen.bounds({ type: 'Sphere' });
-      worldBox = { x0: wb[0][0], y0: wb[0][1], x1: wb[1][0], y1: wb[1][1] };
-      wcx = (worldBox.x0 + worldBox.x1) / 2; wcy = (worldBox.y0 + worldBox.y1) / 2;
 
       var pinList = [], labelList = [];
       var NS_ = NS;
@@ -202,7 +432,7 @@
         c._feat = f || null;
         if (f) {
           c._areaPx = pathGen.area(f);
-          var cb = clusterBounds(f);
+          var cb = clusterBounds(f, worldW);
           c._b = cb;
           c._ax = cb.cx; c._ay = cb.cy;
         } else {
@@ -212,13 +442,14 @@
           c._ax = pt[0]; c._ay = pt[1]; c._areaPx = 0;
         }
         c._pin = !f || (c.area || 0) < 22000;
-        if (c._pin) {
+        // 폴리곤이 없는 나라(예: 투발루)만 대표 좌표를 핀 위치로 쓴다.
+        // 폴리곤이 있으면 작은 나라도 폴리라벨(영토 내부의 시각적 중심)을 그대로 쓴다.
+        if (c._pin && !f) {
           var llp = c.latlng || [0, 0];
           var ppt = projection([llp[1], llp[0]]);
           if (ppt) {
             c._ax = ppt[0]; c._ay = ppt[1];
             c._b.cx = ppt[0]; c._b.cy = ppt[1];
-            if (!f) { c._b.x0 = ppt[0] - 4; c._b.y0 = ppt[1] - 4; c._b.x1 = ppt[0] + 4; c._b.y1 = ppt[1] + 4; }
           }
         }
       });
@@ -256,10 +487,39 @@
         t.style.display = 'none';
         labelLayer.appendChild(t);
         return {
-          id: c.id, x: c._ax, y: c._ay, node: t, text: c.ko, major: c._major ? 1 : 0,
+          id: c.id, x: c._ax, y: c._ay, node: t, text: c.ko, major: c._major ? 1 : 0, pin: c._pin ? 1 : 0,
           pri: c._major ? (1e12 + (c.pop || 0)) : (c.pop || 0) + (c.area || 0)
         };
       }).sort(function (a, b) { return b.pri - a.pri; });
+
+      // 대양 이름·회귀선 이름 (지도와 함께 움직이는 지도 주석)
+      if (mapNoteLayer) {
+        var noteScale = w < 620 ? 0.78 : 1;
+        var notes = [
+          ['ocean-label', '태평양', -130, -30, 13.5, 1.1],
+          ['ocean-label', '대서양', -34, 26, 13.5, 1.1],
+          ['ocean-label', '인도양', 80, -26, 13.5, 1.1],
+          ['ocean-label', '북극해', 25, 83, 12.5, 1],
+          ['ocean-label', '남극해', 55, -66, 12.5, 1],
+          ['tropic-label', '적도', -152, 2.9, 10, 0.7],
+          ['tropic-label', '북회귀선', -152, 26.3, 10, 0.7],
+          ['tropic-label', '남회귀선', -152, -20.5, 10, 0.7]
+        ];
+        mapNoteLayer.innerHTML = '';
+        mapNotes = [];
+        notes.forEach(function (n) {
+          var pt = projection([n[2], n[3]]) || [w / 2, h / 2];
+          var t = document.createElementNS(NS_, 'text');
+          t.setAttribute('class', n[0]);
+          t.setAttribute('x', pt[0].toFixed(1));
+          t.setAttribute('y', pt[1].toFixed(1));
+          t.setAttribute('text-anchor', 'middle');
+          t.setAttribute('dominant-baseline', 'central');
+          t.textContent = n[1];
+          mapNoteLayer.appendChild(t);
+          mapNotes.push({ node: t, fs: n[4] * noteScale, grow: n[5] });
+        });
+      }
 
       state = { cx: wcx, cy: wcy, k: 1 };
       applyView();
@@ -276,8 +536,22 @@
       var tx = w / 2 - k * state.cx;
       var ty = h / 2 - k * state.cy;
       mapRoot.setAttribute('transform', 'translate(' + tx.toFixed(2) + ' ' + ty.toFixed(2) + ') scale(' + k.toFixed(4) + ')');
+      // 육지 그림자는 화면 픽셀 기준으로 살짝 아래오른쪽으로
+      if (landShadow) landShadow.setAttribute('transform', 'translate(' + (tx + 1.6).toFixed(2) + ' ' + (ty + 2.4).toFixed(2) + ') scale(' + k.toFixed(4) + ')');
+      var zoomed = k > 1.08;
+      if (zoomed !== zoomedCls) { zoomedCls = zoomed; svg.classList.toggle('is-zoomed', zoomed); }
+      layoutMapNotes(k);
       layoutPins(tx, ty, k);
       layoutLabels(tx, ty, k);
+    }
+
+    function layoutMapNotes(k) {
+      for (var i = 0; i < mapNotes.length; i++) {
+        var o = mapNotes[i];
+        var fs = o.fs + (k - 1) * o.grow;
+        if (fs > o.fs * 1.55) fs = o.fs * 1.55;
+        o.node.setAttribute('font-size', (fs / k).toFixed(2));
+      }
     }
 
     function layoutPins(tx, ty, k) {
@@ -307,10 +581,13 @@
       for (var i = 0; i < labels.length; i++) {
         var L = labels[i];
         var sx = tx + k * L.x, sy = ty + k * L.y;
-        if (sx < -30 || sx > w + 30 || sy < 0 || sy > h || count >= cap) { L.node.style.display = 'none'; continue; }
+        if (sx < -30 || sx > w + 30 || sy < (L.pin ? 14 : 0) || sy > h || count >= cap) { L.node.style.display = 'none'; continue; }
         var fsize = L.major ? fs + 1 : fs;
         var tw = L.text.length * fsize * 1.0 + 6;
-        var bx0 = sx - tw / 2, bx1 = sx + tw / 2, by0 = sy - fsize - 4, by1 = sy + 1;
+        var ly = L.pin ? sy - 9 : sy; // 소국 핀은 핀 바로 위, 일반 국가는 영토 중심에 정중앙
+        var bx0 = sx - tw / 2, bx1 = sx + tw / 2;
+        var by0 = L.pin ? ly - fsize : ly - fsize * 0.62;
+        var by1 = L.pin ? ly + 3 : ly + fsize * 0.62;
         var hit = false;
         for (var b = 0; b < boxes.length; b++) {
           var bb = boxes[b];
@@ -319,8 +596,10 @@
         if (hit) { L.node.style.display = 'none'; continue; }
         boxes.push([bx0, by0, bx1, by1]);
         L.node.setAttribute('x', sx.toFixed(1));
-        L.node.setAttribute('y', (sy - 3).toFixed(1));
+        L.node.setAttribute('y', ly.toFixed(1));
         L.node.setAttribute('font-size', fsize);
+        L.node.setAttribute('text-anchor', 'middle');
+        L.node.setAttribute('dominant-baseline', L.pin ? 'auto' : 'central');
         L.node.style.display = '';
         count++;
       }

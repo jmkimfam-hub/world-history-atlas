@@ -58,6 +58,13 @@
   --c-samerica: #f97fa6;
   --c-oceania: #4cc9e8;
   --c-other: #e6eff4;
+  /* 같은 대륙 안에서 나라마다 미세하게 다른 명도(이웃 나라 구분·입체감) */
+  --c-asia-0: #ffd27f; --c-asia-1: #ffbd59; --c-asia-2: #f9ad48; --c-asia-3: #ee9c3a;
+  --c-europe-0: #c0b2fb; --c-europe-1: #a993f7; --c-europe-2: #9a82ee; --c-europe-3: #8970e2;
+  --c-africa-0: #ffab82; --c-africa-1: #ff905e; --c-africa-2: #f77e4b; --c-africa-3: #e96e3c;
+  --c-namerica-0: #82e2c0; --c-namerica-1: #52d1a6; --c-namerica-2: #3ec096; --c-namerica-3: #32ab83;
+  --c-samerica-0: #fda1c0; --c-samerica-1: #f97fa6; --c-samerica-2: #ed6c96; --c-samerica-3: #da5a86;
+  --c-oceania-0: #80dcf2; --c-oceania-1: #4cc9e8; --c-oceania-2: #3ab5d8; --c-oceania-3: #2da3c7;
 
   --e-anc: #f29e3a;
   --e-med: #9b7be0;
@@ -169,30 +176,71 @@ img { -webkit-user-drag: none; }
   touch-action: none; overscroll-behavior: none; overscroll-behavior-x: none;
   -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
   background:
-    radial-gradient(circle at 15% 18%, #e2f8ff 0%, rgba(226, 248, 255, 0) 42%),
-    radial-gradient(circle at 85% 80%, #d4f4ff 0%, rgba(212, 244, 255, 0) 40%),
-    linear-gradient(180deg, #a6e2ff 0%, #c8efff 55%, #b9e7fb 100%);
+    radial-gradient(circle at 14% 16%, #f2fcff 0%, rgba(242, 252, 255, 0) 46%),
+    radial-gradient(circle at 86% 84%, #d8f3ff 0%, rgba(216, 243, 255, 0) 44%),
+    linear-gradient(180deg, #cdeeff 0%, #e3f8ff 55%, #c9ecfd 100%);
 }
 .map-wrap::before {
   content: ''; position: absolute; inset: 0; pointer-events: none;
-  background-image: radial-gradient(rgba(255, 255, 255, .55) 1.4px, transparent 1.6px);
-  background-size: 28px 28px; opacity: .55;
+  background-image: radial-gradient(rgba(255, 255, 255, .7) 1.3px, transparent 1.5px);
+  background-size: 30px 30px; opacity: .38;
 }
 #map {
   position: absolute; inset: 0; width: 100%; height: 100%;
   touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; display: block;
 }
 #map.dragging { cursor: grabbing; }
-.graticule { fill: none; stroke: #ffffff; stroke-opacity: .4; stroke-width: 1; vector-effect: non-scaling-stroke; pointer-events: none; }
-.country { stroke: #ffffff; stroke-width: 1.1; stroke-linejoin: round; vector-effect: non-scaling-stroke; cursor: pointer; transition: filter .12s; }
-.country:hover { filter: brightness(1.08) saturate(1.08); }
-.country.sel { stroke: #ffffff; stroke-width: 3; filter: drop-shadow(0 0 4px rgba(255, 200, 20, .95)) brightness(1.06); }
+
+/* 지구본 타원(바다) — 확대하면 사라져 지도가 화면 전체를 쓴다 */
+.ocean-sphere {
+  fill: url(#oceanGrad); stroke: #3d92cc; stroke-width: 1.6;
+  vector-effect: non-scaling-stroke; pointer-events: none;
+  filter: drop-shadow(0 8px 16px rgba(18, 78, 122, .26));
+  transition: opacity .28s ease;
+}
+.ocean-shade { fill: url(#oceanShadeGrad); pointer-events: none; transition: opacity .28s ease; }
+.ocean-glint { fill: url(#oceanGlintGrad); pointer-events: none; transition: opacity .28s ease; }
+#map.is-zoomed .ocean-sphere, #map.is-zoomed .ocean-shade, #map.is-zoomed .ocean-glint { opacity: 0; }
+
+/* 육지 그림자·연안 얕은 바다(110m 실루엣을 <use>로 가볍게 재사용) */
+#landShadow { pointer-events: none; }
+.land-shadow-use { fill: #0e578c; opacity: .2; }
+.shelf { fill: none; stroke-linejoin: round; stroke-linecap: round; pointer-events: none; }
+.shelf-1 { stroke: #e6faff; stroke-width: 17px; stroke-opacity: .22; }
+.shelf-2 { stroke: #d4f5ff; stroke-width: 9px; stroke-opacity: .34; }
+.shelf-3 { stroke: #c6f0ff; stroke-width: 4px; stroke-opacity: .5; }
+
+.graticule { fill: none; stroke: #ffffff; stroke-opacity: .3; stroke-width: .9; vector-effect: non-scaling-stroke; pointer-events: none; }
+.tropic { fill: none; stroke: #ffffff; stroke-opacity: .72; stroke-width: 1.1; stroke-dasharray: 2.5 5; vector-effect: non-scaling-stroke; pointer-events: none; }
+.tropic.equator { stroke: #fff0b8; stroke-opacity: .92; stroke-width: 1.5; stroke-dasharray: 9 5 2 5; }
+.ocean-label {
+  font-family: var(--f-body); font-weight: 800; font-style: italic; text-anchor: middle;
+  fill: #f2fcff; fill-opacity: .8; letter-spacing: .16em;
+  paint-order: stroke; stroke: rgba(32, 106, 160, .22); stroke-width: 2px; stroke-linejoin: round;
+  pointer-events: none; user-select: none;
+}
+.tropic-label {
+  font-family: var(--f-body); font-weight: 700; font-style: italic; text-anchor: middle;
+  fill: #ffffff; fill-opacity: .88;
+  paint-order: stroke; stroke: rgba(38, 112, 166, .38); stroke-width: 2.2px; stroke-linejoin: round;
+  pointer-events: none; user-select: none;
+}
+
+.country { stroke: #ffffff; stroke-opacity: .92; stroke-width: 1.05; stroke-linejoin: round; vector-effect: non-scaling-stroke; cursor: pointer; transition: filter .12s; }
+.country:hover { filter: brightness(1.09) saturate(1.1); }
+.country.sel { stroke: #ffffff; stroke-width: 2.8; filter: drop-shadow(0 0 4px rgba(255, 198, 20, .95)) brightness(1.08) saturate(1.12); }
 .cont-asia { fill: var(--c-asia); }
 .cont-europe { fill: var(--c-europe); }
 .cont-africa { fill: var(--c-africa); }
 .cont-namerica { fill: var(--c-namerica); }
 .cont-samerica { fill: var(--c-samerica); }
 .cont-oceania { fill: var(--c-oceania); }
+.cont-asia.shade-0 { fill: var(--c-asia-0); } .cont-asia.shade-1 { fill: var(--c-asia-1); } .cont-asia.shade-2 { fill: var(--c-asia-2); } .cont-asia.shade-3 { fill: var(--c-asia-3); }
+.cont-europe.shade-0 { fill: var(--c-europe-0); } .cont-europe.shade-1 { fill: var(--c-europe-1); } .cont-europe.shade-2 { fill: var(--c-europe-2); } .cont-europe.shade-3 { fill: var(--c-europe-3); }
+.cont-africa.shade-0 { fill: var(--c-africa-0); } .cont-africa.shade-1 { fill: var(--c-africa-1); } .cont-africa.shade-2 { fill: var(--c-africa-2); } .cont-africa.shade-3 { fill: var(--c-africa-3); }
+.cont-namerica.shade-0 { fill: var(--c-namerica-0); } .cont-namerica.shade-1 { fill: var(--c-namerica-1); } .cont-namerica.shade-2 { fill: var(--c-namerica-2); } .cont-namerica.shade-3 { fill: var(--c-namerica-3); }
+.cont-samerica.shade-0 { fill: var(--c-samerica-0); } .cont-samerica.shade-1 { fill: var(--c-samerica-1); } .cont-samerica.shade-2 { fill: var(--c-samerica-2); } .cont-samerica.shade-3 { fill: var(--c-samerica-3); }
+.cont-oceania.shade-0 { fill: var(--c-oceania-0); } .cont-oceania.shade-1 { fill: var(--c-oceania-1); } .cont-oceania.shade-2 { fill: var(--c-oceania-2); } .cont-oceania.shade-3 { fill: var(--c-oceania-3); }
 .cont-other { fill: var(--c-other); pointer-events: none; }
 .cont-antarctica { fill: #eef7fc; pointer-events: none; }
 
