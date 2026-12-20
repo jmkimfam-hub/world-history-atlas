@@ -598,6 +598,11 @@ img { -webkit-user-drag: none; }
   .d-scroll { padding: 14px 16px 28px; }
 }
 
+@media (max-width: 640px) {
+  /* 세로 화면 폰: 확대 버튼이 지구본 오른쪽(호주·태평양)을 가리지 않게 위쪽 빈 하늘로 올린다 */
+  .map-zoom { top: 12px; transform: none; }
+}
+
 @media (max-width: 560px) {
   .brand-text small { display: none; }
   .brand-text b { font-size: 18px; }

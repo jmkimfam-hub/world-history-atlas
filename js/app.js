@@ -103,7 +103,6 @@
     var oceanSphere = document.getElementById('oceanSphere');
     var oceanShade = document.getElementById('oceanShade');
     var oceanGlint = document.getElementById('oceanGlint');
-    var sphereClipPath = document.getElementById('sphereClipPath');
     var landShadow = document.getElementById('landShadow');
     var landSilhouette = document.getElementById('landSilhouette');
     var tropicLayer = document.getElementById('tropicLayer');
@@ -319,7 +318,6 @@
       if (oceanSphere) oceanSphere.setAttribute('d', sphereD);
       if (oceanShade) oceanShade.setAttribute('d', sphereD);
       if (oceanGlint) oceanGlint.setAttribute('d', sphereD);
-      if (sphereClipPath) sphereClipPath.setAttribute('d', sphereD);
 
       graticuleEl.setAttribute('d', pathGen(d3.geoGraticule10()) || '');
 
